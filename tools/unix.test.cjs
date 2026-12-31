@@ -1,8 +1,12 @@
-// Linux-only parts: process list, tree kill, shell history.
+// Linux and Mac parts: process list, tree kill, shell history.
 const test = require("node:test"), assert = require("node:assert"), { spawn } = require("node:child_process");
-const skip = process.platform !== "linux";
-const procs = require("../lib/linux-procs"), { shellHistory } = require("../claude-data");
+const skip = process.platform === "win32";
+const procs = require("../lib/unix-procs"), { shellHistory } = require("../claude-data");
 
+test("reads the Mac process list", () => {
+  assert.deepEqual(procs.macList("  12     1   2048 S+     1:02.50 Thu Dec 31 08:00:00 2026\n  13    12      0 Z      0:00.00 Thu Dec 31 08:00:01 2026\n  14    12     16 Ss  1:00:00.00 Thu Dec 31 08:00:02 2026\n"),
+    [[12, 1, 2097152, 625000000, "Thu Dec 31 08:00:00 2026"], [14, 12, 16384, 36000000000, "Thu Dec 31 08:00:02 2026"]]);
+});
 test("lists processes with parent, memory and CPU", { skip }, () => {
   const me = procs.list().find((r) => r[0] === process.pid);
   assert.equal(me[1], process.ppid);
@@ -10,7 +14,7 @@ test("lists processes with parent, memory and CPU", { skip }, () => {
   assert.ok(me[3] > 0);
 });
 test("kills a whole tree, also when it ignores SIGTERM and SIGHUP", { skip }, async () => {
-  const p = spawn("bash", ["-c", "trap '' TERM HUP; setsid sleep 60 & sleep 60 & while :; do sleep 0.1; done"], { stdio: "ignore" });
+  const p = spawn("bash", ["-c", "trap '' TERM HUP; $(command -v setsid) sleep 60 & sleep 60 & while :; do sleep 0.1; done"], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 400));
   const rows = procs.tree(p.pid);
   assert.ok(rows.length >= 3);

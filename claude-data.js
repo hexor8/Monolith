@@ -157,7 +157,7 @@ async function requestUsage(dir) {
     const d = await res.json();
     value = { five: d.five_hour, week: d.seven_day, at: Date.now() };
   } catch (e) {
-    value = { error: e.code === "ENOENT" || e.message === "not signed in" ? "Not signed in" : e instanceof SyntaxError ? "Invalid usage data" : e.message, expired: /expired/.test(e.message), five: hit?.value.five, week: hit?.value.week, at: hit?.value.at };
+    value = { error: e.code === "ENOENT" && process.platform === "darwin" ? "Usage isn't available on a Mac" : e.code === "ENOENT" || e.message === "not signed in" ? "Not signed in" : e instanceof SyntaxError ? "Invalid usage data" : e.message, expired: /expired/.test(e.message), five: hit?.value.five, week: hit?.value.week, at: hit?.value.at };
   }
   // No request was made when signed out. A new login should be visible
   // immediately, without relaxing network cooldowns or retry deadlines.

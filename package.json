@@ -1,16 +1,17 @@
 {
   "name": "monolith",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "MONOLITH: a multi-agent terminal for Claude Code and Codex (unofficial)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "sandbox": "node tools/sandbox.mjs",
-    "test": "node test.js && node --test --test-reporter=spec tools/manager.test.cjs tools/linux.test.cjs tools/git.test.cjs",
+    "test": "node test.js && node --test --test-reporter=spec tools/manager.test.cjs tools/unix.test.cjs tools/git.test.cjs",
     "smoke": "node tools/sandbox.mjs --smoke",
-    "check": "npm test && npm run smoke",
+    "check": "npm test && npm run smoke && npm run smoke -- --git",
     "dist": "electron-builder --win nsis --publish never",
-    "dist:linux": "electron-builder --linux tar.gz --publish never"
+    "dist:linux": "electron-builder --linux tar.gz --publish never",
+    "dist:mac": "electron-builder --mac dmg --arm64 --x64 --publish never"
   },
   "keywords": [
     "claude-code",
@@ -18,7 +19,8 @@
     "terminal",
     "electron",
     "windows",
-    "linux"
+    "linux",
+    "macos"
   ],
   "author": "HEXOR_8",
   "license": "MIT",
@@ -69,6 +71,13 @@
         }
       ],
       "artifactName": "MONOLITH-${version}-linux-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "tools/icon-mac.png",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "MONOLITH-${version}-mac-${arch}.${ext}"
     },
     "npmRebuild": false,
     "asarUnpack": [

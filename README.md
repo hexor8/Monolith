@@ -1,6 +1,6 @@
 # MONOLITH
 
-A Windows and Linux app for running several Claude Code and Codex agents side by side, on as many accounts as you have.
+A Windows, Mac and Linux app for running several Claude Code and Codex agents side by side, on as many accounts as you have.
 
 ![Four agents in one window](docs/grid.png)
 
@@ -15,6 +15,17 @@ Free and open source, by HEXOR_8. MONOLITH is unofficial and isn't connected to 
 The installer isn't code-signed, so Windows SmartScreen may warn you. Choose **More info → Run anyway** if you trust the download. The release page lists its SHA-256 so you can check the file first.
 
 ![Setup screen](docs/setup.png)
+
+### Mac
+
+The Mac version is new. It has passed automatic tests on GitHub's Macs with stand-in agents, but nobody has used it day to day yet. Tell us if something is off.
+
+1. Install Claude Code, Codex, or both.
+2. Download the `.dmg` from [Releases](https://github.com/hexor8/monolith/releases): `mac-arm64` for Apple silicon (M1 and newer), `mac-x64` for Intel.
+3. Open it and drag MONOLITH to **Applications**.
+4. The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway** if you trust the download.
+
+Shortcuts use Ctrl, as on Windows. Copy, paste and quit also work with Cmd. Usage bars and opening at login aren't available on a Mac.
 
 ### Linux
 
@@ -76,6 +87,16 @@ Claude Code can run on DeepSeek's models with your own DeepSeek API key. To get 
 
 The name `deepseek` is kept for this, so don't use it for a normal Claude account.
 
+## Give each agent its own copy of the project
+
+Agents that work in the same folder can overwrite each other. On the start screen, open **Options** and tick **Own git worktree**. Each agent then gets its own folder in `PROJECT.worktrees`, next to your project, on its own branch called `monolith/NAME`.
+
+- The project must be a git project with at least one commit. The copy starts from the last commit, so changes you haven't committed aren't in it. Neither are files git ignores, such as `node_modules` or `.env`.
+- Claude may ask whether you trust the new folder.
+- MONOLITH never merges or deletes these copies. When you're done, merge the branch yourself, then remove the copy with `git worktree remove FOLDER`.
+
+**Show changes** in an agent's right-click menu lists everything that differs from the last commit, or from where its branch started, new files included. It only looks: it stages nothing and runs no programs from the project.
+
 ## Claude terminal colours
 
 Open **Settings → Look → Claude terminal colours**.
@@ -94,6 +115,9 @@ Open terminals change right away, but Claude picks its theme when it starts, so 
 - Shows which Claude agents are working, finished or waiting for your approval.
 - Claude panes can switch between the terminal and an easier-to-read chat view.
 - Paste or drop images into Claude's message box.
+- One line sums up all agents: how many are working, finished, ready or need you.
+- Shows how many tokens a Claude conversation has used so far, in the card's details. Subagents aren't counted.
+- Tells you when a new version is out.
 - Shows each Claude account's 5-hour and weekly usage, plus CPU and memory.
 - Your panes come back after a restart. An unpaused boss resumes automatically.
 - Change the colours, font, size, background picture or video, and transparency in Settings.
@@ -119,15 +143,16 @@ Claude and Codex ask before they run things, as usual. Two switches in **Setting
 
 - Sign-in happens inside the official Claude and Codex tools. MONOLITH never asks for a password.
 - To show usage, MONOLITH reads the login Claude Code saved on your PC and sends it to `api.anthropic.com`, nowhere else. That usage address isn't documented, so the bars may stop working one day.
+- Each time it starts, the installed app asks GitHub for the newest version number. It sends nothing about you or your agents, and downloads nothing.
 - MONOLITH has no analytics and no server of its own. Claude and Codex contact their own services.
-- Chats stay where Claude and Codex save them. MONOLITH's settings and layouts are in `%APPDATA%\MONOLITH`, or `~/.config/MONOLITH` on Linux. Uninstalling leaves that folder in place; delete it to start fresh.
+- Chats stay where Claude and Codex save them. MONOLITH's settings and layouts are in `%APPDATA%\MONOLITH`, `~/Library/Application Support/MONOLITH` on a Mac, or `~/.config/MONOLITH` on Linux. Uninstalling leaves that folder in place; delete it to start fresh.
 - Agent status arrives through a local address (`127.0.0.1`) protected by a random key.
 
 ## If something goes wrong
 
 **"Not installed on this PC", but it is.** Press **Check again**. If that doesn't help, close MONOLITH and open it again.
 
-**Codex says Connected, never Finished.** Connected means Codex is running. MONOLITH can tell when Codex finishes a turn only if Node.js is installed in its usual place, `C:\Program Files\nodejs`, or on your PATH on Linux. The card then shows **Finished · New** until you open that pane. Without it, MONOLITH judges from the screen, only for orders the boss sent, and marks the result **Finished (estimated)**. For the panes it opens, MONOLITH uses Codex's `notify` setting, so a `notify` program of your own won't run there. Your Codex settings file isn't changed.
+**Codex says Connected, never Finished.** Connected means Codex is running. MONOLITH can tell when Codex finishes a turn only if Node.js is installed in its usual place, `C:\Program Files\nodejs`, or on your PATH on a Mac or Linux. The card then shows **Finished · New** until you open that pane. Without it, MONOLITH judges from the screen, only for orders the boss sent, and marks the result **Finished (estimated)**. For the panes it opens, MONOLITH uses Codex's `notify` setting, so a `notify` program of your own won't run there. Your Codex settings file isn't changed.
 
 **Usage says Rate limited.** The bars update again after a while. Your agents aren't affected.
 
@@ -135,7 +160,7 @@ Found a bug? [Open an issue](https://github.com/hexor8/monolith/issues). Leave o
 
 ## Build it yourself
 
-You need Windows or Linux, and Node.js 22 or newer.
+You need Windows, a Mac or Linux, and Node.js 22 or newer.
 
 ```
 npm ci
@@ -146,6 +171,14 @@ npm start         # runs it with your real accounts
 ```
 
 It's Electron, xterm.js and node-pty with plain JavaScript and no build step.
+
+On a Mac:
+
+```
+npm ci
+chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+npm run dist:mac                                 # builds both .dmg files into dist/
+```
 
 On Linux, node-pty has to be compiled, so you also need Python 3, make and a C++ compiler:
 
@@ -158,7 +191,7 @@ npm run dist:linux                               # builds the tar.gz into dist/
 
 ## Credits
 
-- [Gab (@gab496218-ui)](https://github.com/gab496218-ui): the Linux version, DeepSeek as its own choice, and agents messaging each other ([#1](https://github.com/hexor8/Monolith/pull/1)).
+- [Gab (@gab496218-ui)](https://github.com/gab496218-ui): the Linux version, DeepSeek as its own choice, and agents messaging each other ([#1](https://github.com/hexor8/Monolith/pull/1)); a git worktree per agent, Show changes, the status line, token counts and the new version notice ([#2](https://github.com/hexor8/Monolith/pull/2)).
 
 ## Licence
 

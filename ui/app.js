@@ -503,15 +503,16 @@ const app = {
     const boxes = panes.map(p => p.getBoundingClientRect());
     const top = $("#stage").getBoundingClientRect().top;
     const right = !this.S.sideLeft && this.S.sidebar;
-    const caption = this.info.desktopGlass ? 120 : Math.ceil(14400 / this.S.uiScale);
+    const lead = bar.offsetLeft; // room for the window buttons, on a Mac at the left
+    const caption = this.info.platform === "darwin" ? 0 : this.info.desktopGlass ? 120 : Math.ceil(14400 / this.S.uiScale);
     const last = boxes.findIndex(b => Math.abs(b.top - top) < 1 && b.right >= innerWidth - 1);
     const firstWidth = boxes[0]?.width ?? innerWidth;
-    const room = left ? side.offsetWidth : firstWidth - (last === 0 ? caption : 0);
+    const room = (left ? side.offsetWidth : firstWidth - (last === 0 ? caption : 0)) - lead;
     const detached = !panes.length || (!right && last >= 0 && boxes[last].width < caption + 194) || (!left && room < 225);
     const free = detached ? innerWidth - caption - 40 : room - (left ? 0 : 200);
     bar.dataset.space = free < 176 ? "small" : free < 220 ? "medium" : free < 280 ? "compact" : free < 510 ? "icons" : "full";
     document.body.classList.toggle("detached", detached);
-    document.body.style.setProperty("--tools-width", bar.offsetWidth + "px");
+    document.body.style.setProperty("--tools-width", lead + bar.offsetWidth + "px");
     document.body.style.setProperty("--caption-width", caption + "px");
     panes.forEach((p,i) => {
       p.classList.toggle("drag-edge", !detached && Math.abs(boxes[i].top - top) < 1);

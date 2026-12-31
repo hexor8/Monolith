@@ -306,7 +306,7 @@ else {
       await until("menu opened",()=>js("!!$('#menu button')"));
     }
     await shot("1-home");
-    if (!await js("!$('#breadcrumb') && !$('#where').offsetWidth && $('#more').getBoundingClientRect().left < 12")) throw Error("Studio menu should replace the breadcrumb");
+    if (!await js("!$('#breadcrumb') && !$('#where').offsetWidth && $('#more').getBoundingClientRect().left < (app.info.platform==='darwin' ? 130 : 12)")) throw Error("Studio menu should replace the breadcrumb");
     if (!await js("app.studio && $('#studioNav').offsetWidth && $('#overview').offsetHeight && $('#side').getBoundingClientRect().left === 0")) throw Error("missing Studio navigation");
     await js("$('#studioNav .findAgent').click()");
     if (!await js("$('#palette').open")) throw Error("Studio search");
@@ -356,7 +356,7 @@ else {
       const box = el=>el.getBoundingClientRect(), middle=b=>b.top+b.height/2;
       const buttons = [...document.querySelectorAll('#bar button')].filter(b=>b.offsetWidth);
       const origin=middle(box($('#more')));
-      if (box($('#more')).left>12 || buttons.some(b=>Math.abs(middle(box(b))-origin)>1)) return false;
+      if (box($('#more')).left>(app.info.platform==='darwin' ? 130 : 12) || buttons.some(b=>Math.abs(middle(box(b))-origin)>1)) return false;
       if (document.body.classList.contains('detached')) return true;
       const head = box(app.active.el.querySelector('.phead'));
       if (head.top!==0 || Math.abs(middle(head)-origin)>1) return false;
@@ -371,7 +371,7 @@ else {
     await until("left sidebar and pane header alignment", headerFits);
     await js("app.apply({sideLeft:false,sideWidth:246})");
     await until("right sidebar and pane header alignment", headerFits);
-    if (!await js("$('#stage').getBoundingClientRect().top===0 && $('#arrange').offsetWidth && $('#side').getBoundingClientRect().right>=innerWidth-1")) throw Error("Extra workspace title row");
+    if (!await js("$('#stage').getBoundingClientRect().top===0 && ($('#arrange').offsetWidth || $('#bar').dataset.space==='small') && $('#side').getBoundingClientRect().right>=innerWidth-1")) throw Error("Extra workspace title row");
     const baseDpr = await js("devicePixelRatio");
     await js("app.openSettings()");
     for (const scale of [80,125,100]) {

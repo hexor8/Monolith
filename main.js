@@ -123,7 +123,8 @@ function createWindow() {
       frame: false, transparent: true, resizable: false, backgroundColor: "#00000000"
     } : {
       backgroundColor: "#0a0a0a", titleBarStyle: "hidden",
-      titleBarOverlay: { color: "#00000000", symbolColor: "#ababab", height: 38 }
+      titleBarOverlay: { color: "#00000000", symbolColor: "#ababab", height: 38 },
+      trafficLightPosition: { x: 14, y: 14 } // Mac only
     }),
     webPreferences: { preload: path.join(__dirname, "preload.js") },
   });
@@ -160,18 +161,24 @@ function createWindow() {
 }
 
 // Looks once per start whether HEXOR_8 released a newer MONOLITH. Nothing is downloaded here.
+let notice; // kept, so the click still works later
 const newVersion = () => fetch("https://api.github.com/repos/hexor8/Monolith/releases/latest", { signal: AbortSignal.timeout(8000) })
   .then((r) => r.json()).then(({ tag_name }) => {
     const v = /^v(\d+\.\d+\.\d+)$/.exec(tag_name)?.[1];
     if (v && v.localeCompare(app.getVersion(), "en", { numeric: true }) > 0)
-      new Notification({ title: `MONOLITH ${v} is out`, body: "Close MONOLITH, then run monolith-update in a terminal." }).show();
+      (notice = new Notification({ title: `MONOLITH ${v} is out`, body: "Click to open the download page." }))
+        .on("click", () => shell.openExternal("https://github.com/hexor8/Monolith/releases/latest")).show();
   }).catch(() => {}); // offline: try again next start
 
 app.whenReady().then(() => {
   app.setAppUserModelId("dev.hexor8.monolith");
-  Menu.setApplicationMenu(null);
+  // A Mac needs its menu for Cmd+C, Cmd+V and Cmd+Q. Quit asks first, like closing the window.
+  Menu.setApplicationMenu(process.platform !== "darwin" ? null : Menu.buildFromTemplate([
+    { label: "MONOLITH", submenu: [{ role: "about" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" },
+      { label: "Quit MONOLITH", accelerator: "Cmd+Q", click: () => win?.close() }] },
+    { role: "editMenu" }, { role: "windowMenu" }]));
   createWindow();
-  if (process.platform === "linux") newVersion();
+  if (app.isPackaged) newVersion();
 
   ipcMain.handle("init", () => ({
     desktopGlass,

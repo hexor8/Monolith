@@ -2,7 +2,7 @@
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { worktree, changes } = require("../lib/git"), { used } = require("../claude-data");
-const temp = (t) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mono-git-"))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const temp = (t) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mono-git-"))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { encoding: "utf8" });
 
 test("each agent gets its own worktree and its changes are shown", async (t) => {
@@ -46,9 +46,22 @@ test("looking at changes runs no program from the project", async (t) => {
   const run = `touch '${mark}'; cat`;
   for (const [k, v] of [["filter.x.Y.clean", run], ["filter.x.Y.process", run], ["filter.x.Y.required", "true"], ["diff.d.textconv", run], ["diff.d.command", run], ["core.fsmonitor", run]]) git(root, "config", k, v);
   fs.writeFileSync(path.join(root, "a.txt"), "two\n"); fs.writeFileSync(path.join(root, "b.txt"), "new\n");
+  fs.writeFileSync(path.join(root, ".git", "hooks", "post-index-change"), `#!/bin/sh\ntouch '${mark}'\n`, { mode: 0o755 });
+  const written = path.join(dir, "written");
+  git(root, "config", `branch.${git(root, "branch", "--show-current").trim()}.monolithbase`, "--output=" + written);
   const c = await changes(root);
+  assert.ok(!fs.existsSync(written), "a file was written outside the project");
+  assert.equal(c.sinceStart, false);
   assert.ok(!fs.existsSync(mark), "a program from the project ran");
   assert.match(c.diff, /\+two[^]*\+new/);
+});
+test("shows an edit of the same size made right after a commit", async (t) => {
+  const root = temp(t), file = path.join(root, "a.txt"), then = new Date("2026-01-01T00:00:00Z");
+  git(root, "init", "-q"); git(root, "config", "core.trustctime", "false"); git(root, "config", "core.checkStat", "minimal");
+  fs.writeFileSync(file, "one\n"); fs.utimesSync(file, then, then);
+  git(root, "add", "."); git(root, "commit", "-qm", "start");
+  fs.writeFileSync(file, "two\n"); fs.utimesSync(file, then, then); fs.utimesSync(path.join(root, ".git", "index"), then, then);
+  assert.match((await changes(root)).diff, /\+two/);
 });
 test("a branch called monolith, and a folder that was never committed", async (t) => {
   const root = path.join(temp(t), "p"), sub = path.join(root, "later");

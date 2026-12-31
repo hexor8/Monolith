@@ -40,7 +40,7 @@ body.has-background { isolation:isolate; }
 #backgroundHint { margin:10px 0; }
 
 /* ---------- top bar ---------- */
-#bar { height:38px; display:flex; align-items:center; gap:4px; padding:0 8px; -webkit-app-region:drag; width:env(titlebar-area-width,100%); flex:none; }
+#bar { height:38px; display:flex; align-items:center; gap:4px; padding:0 8px; -webkit-app-region:drag; width:env(titlebar-area-width,100%); margin-left:env(titlebar-area-x,0px); flex:none; }
 #bar button { -webkit-app-region:no-drag; }
 .drag { flex:1; min-width:40px; align-self:stretch; display:flex; align-items:center; justify-content:center; overflow:hidden; }
 #where { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:50%; }
