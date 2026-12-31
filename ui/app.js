@@ -11,6 +11,7 @@ const uid = () => crypto.randomUUID();
 const ago = (ms) => { if (!ms) return ""; const m = (Date.now() - ms) / 60000; return m < 1 ? "now" : m < 60 ? `${m | 0}m` : m < 1440 ? `${(m / 60) | 0}h` : `${(m / 1440) | 0}d`; };
 const dur = (ms) => { const s = Math.max(0, (Date.now() - ms) / 1000) | 0; return s < 3600 ? `${(s / 60) | 0}m ${s % 60}s` : `${(s / 3600) | 0}h ${((s % 3600) / 60) | 0}m`; };
 const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.round(n / (1 << 20))} MB`);
+const thousands = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 const THEMES = { peach: "#fab283", ember: "#ec5b2b", signal: "#e5484d", mint: "#7fd88f" };
 const resetsIn = (iso) => {
   const m = Math.round((new Date(iso) - Date.now()) / 60000);
@@ -108,6 +109,17 @@ const app = {
   },
   async open(specs, { tree, name, manualResume = false, background = false } = {}) {
     if (!await this.nameAgents(specs)) return;
+    for (const [i, s] of specs.entries()) if (s.worktree) {
+      const r = await hex.worktree(s.cwd, s.title);
+      if (r.error) {
+        this.toast(i ? `Only ${i} of ${specs.length} agents started. ${r.error}` : r.error, "bad");
+        if (!i) return;
+        specs = specs.slice(0, i); // the ones that already have a worktree still start
+        break;
+      }
+      s.cwd = r.cwd; delete s.worktree;
+      this.toast(`${s.title || "Agent"} works on branch ${r.branch}, from the last commit`);
+    }
     const ps = specs.map((s) => { const p = new Pane(this, s); this.panes.set(p.uid, p); return p; });
     const ids = ps.map((p) => p.uid);
     const t = tree ? Layout.remap(tree.t, Object.fromEntries(tree.ids.map((o, i) => [o, ids[i]]))) : Layout.preset(ids);
@@ -430,6 +442,22 @@ const app = {
     const r = await this.modal(title, h("p", { className: "muted", textContent: text }),
       [{ label: "Cancel", value: "" }, { label: ok, value: "ok", kind: danger ? "danger" : "primary", focus: true }]);
     return r?.action === "ok";
+  },
+  async showChanges(p) {
+    const r = await hex.changes(p.spec.cwd);
+    if (r.error) return this.toast(r.error, "bad");
+    const lines = r.diff ? r.diff.split("\n") : [], shown = lines.slice(0, 5000);
+    let header = false;
+    const rows = shown.map((l) => {
+      if (l.startsWith("diff --git ")) header = true; else if (l.startsWith("@@")) header = false;
+      const kind = header ? "file" : l.startsWith("@@") ? "hunk" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : "";
+      return h("span", { className: kind, textContent: l + "\n" });
+    });
+    const files = lines.filter((l) => l.startsWith("diff --git ")).length;
+    const about = [files === 1 ? "1 file" : `${files} files`, r.branch && `branch ${r.branch}`, r.sinceStart ? "since the agent's branch started" : "since the last commit",
+      (r.cut || shown.length < lines.length) && "only the first part is shown"].filter(Boolean).join(" · ");
+    await this.modal(`Changes · ${p.spec.title}`, h("div", {}, h("p", { className: "muted small", textContent: files ? about : "No changes " + (r.sinceStart ? "since the agent's branch started." : "since the last commit.") }),
+      files ? h("pre", { className: "diff", tabIndex: 0 }, rows) : null), [{ label: "Close", value: "", focus: true }]);
   },
   fieldsEl(fields) {
     return h("div", { className: "fields" }, fields.map((f) => {
@@ -888,7 +916,7 @@ const app = {
           ...this.moveItems(group,Layout.ids(group.tree).length>1 ? p.uid : null),
           ...(group && Layout.ids(group.tree).length > 1 ? [["Separate", () => this.separate(group)]] : []),
           [open ? "Hide details" : "Show details", details],
-          ["Rename", () => this.renamePane(p)], ["Restart", () => this.restartPane(p)],
+          ["Rename", () => this.renamePane(p)], ["Restart", () => this.restartPane(p)], ["Show changes", () => this.showChanges(p)],
           ...(s.kind === "claude" || (s.kind === "codex" && this.codexAccounts.length > 1) ? [["Switch account…", () => this.paneAccountMenu(p, card)]] : []),
           ...(p.alive ? [["Stop process", () => p.stop()]] : []), ["Close pane", () => this.closePane(p)]]);
       },
@@ -917,6 +945,7 @@ const app = {
         h("div", { className: "abtns" },
           h("button", { className: "ghost sm", textContent: "Restart", onclick: () => this.restartPane(p) }),
           h("button", { className: "ghost sm", textContent: "Rename", onclick: () => this.renamePane(p) }),
+          h("button", { className: "ghost sm", textContent: "Changes", onclick: () => this.showChanges(p) }),
           s.kind === "claude" && this.accounts.length > 1 ? h("button", { className: "ghost sm", textContent: "Switch account", onclick: (e) => this.paneAccountMenu(p, e.currentTarget) }) : null,
           h("button", { className: "ghost sm", textContent: "Close", onclick: () => this.closePane(p) }))));
       if (ctx) this.renderContext(ctx, p);
@@ -927,6 +956,10 @@ const app = {
     const all = [...this.panes.values()], live = all.filter((p) => p.alive), needs = all.filter((p) => p.state === "approval" || (p.state === "waiting" && p.done)).length;
     const approvals = all.filter(p => p.state === "approval");
     const jump = () => this.reviewNext();
+    const agents = all.filter((p) => ["claude", "codex"].includes(p.spec.kind)), tally = (fn) => agents.filter(fn).length;
+    const asks = (p) => p.state === "approval" || (p.state === "waiting" && p.needsInput);
+    const fleet = [[tally((p) => ["starting", "running"].includes(p.state) && p.statusLabel !== "Connected"), "working"], [tally((p) => p.statusLabel === "Connected"), "connected"], [tally(asks), "need you"], [tally((p) => p.state === "waiting" && !asks(p) && p.finished), "finished"],
+      [tally((p) => p.state === "waiting" && !asks(p) && !p.finished), "ready"], [tally((p) => p.state === "failed"), "failed"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
     const history = ibtn("clock", "Recent and recently closed", () => {
       this.showRecent = !this.showRecent;
       this.renderSide();
@@ -953,7 +986,7 @@ const app = {
         }, onclick: () => this.show(w), ondblclick: () => this.renameWorkspace(w) }), cards);
     });
     if (!this.showRecent) {
-      put(el, head, ...(groups.length ? groups : [h("p", { className:"muted empty", textContent:"No agents yet. Press + or Ctrl+T to start one." })]));
+      put(el, head, agents.length > 1 && fleet ? h("p", { className: "fleet", textContent: fleet, role: "status" }) : null, ...(groups.length ? groups : [h("p", { className:"muted empty", textContent:"No agents yet. Press + or Ctrl+T to start one." })]));
       return;
     }
     const reopen = s => { this.showRecent = false; this.renderSide(); this.resume(s); };
@@ -974,7 +1007,9 @@ const app = {
     const c = await hex.context(p.spec.account, p.spec.sessionId);
     if (!c || !el.isConnected) return;
     const max = c.tokens > 200000 || /opus|fable|sonnet-5/.test(c.model) ? 1e6 : 2e5; // shortcut: window size guessed from the model name
-    put(el, this.meter("Context", (c.tokens / max) * 100, `${Math.round(c.tokens / 1000)}k of ${max / 1000}k tokens (estimate)`));
+    put(el, this.meter("Context", (c.tokens / max) * 100, `${Math.round(c.tokens / 1000)}k of ${max / 1000}k tokens (estimate)`),
+      c.used ? h("p", { className: "muted small", title: "Counted from this conversation's saved replies. Subagents are not included.",
+        textContent: `Used so far: ${thousands(c.used.input)} in · ${thousands(c.used.cached)} cached · ${thousands(c.used.output)} out` }) : null);
   },
 
   sideUsage(el) {
@@ -1173,6 +1208,7 @@ const app = {
       if (Layout.ids(this.wsOf(p).tree).length > 1) add("Separate split agents", () => this.separate(this.wsOf(p)));
       if (p.chat) add(p.chat.visible ? "Switch to Terminal" : "Switch to Chat", () => p.chat.show(!p.chat.visible), "ctrl+shift+j");
       add("Find in pane", () => p.openFind(), "ctrl+shift+f");
+      add("Show changes (git diff)", () => this.showChanges(p));
       add("Open working folder", () => hex.openDir(p.spec.cwd));
       add("Copy working folder path", () => { hex.clipWrite(p.spec.cwd); this.toast("Path copied"); });
       if (p.spec.kind === "claude" && p.alive) for (const cmd of ["/compact", "/clear", "/model", "/usage", "/resume"]) add(`Claude: ${cmd}`, () => { hex.write(p.uid, cmd + "\r"); p.term.focus(); });
@@ -1525,7 +1561,12 @@ addEventListener("keydown", (e) => {
   $("#provider").value = app.S.provider === "deepseek" && !info.deepseek ? "claude" : app.S.provider;
   $("#provider").onchange = (e) => { app.updateProvider(); app.apply({ provider: e.target.value }); app.refreshHome(); };
   app.updateProvider();
-  $("#launch").onsubmit = (e) => { e.preventDefault(); const n = +$("#count").value || 1; app.open(Array.from({ length: n }, () => app.launchSpec())); };
+  $("#launch").onsubmit = async (e) => {
+    e.preventDefault();
+    const n = +$("#count").value || 1, worktree = $("#worktree").checked;
+    $("#go").disabled = true; // copying a big project takes a moment; no second start meanwhile
+    try { await app.open(Array.from({ length: n }, () => ({ ...app.launchSpec(), ...(worktree && { worktree }) }))); } finally { $("#go").disabled = false; }
+  };
   $("#contBtn").onclick = () => app.open([{ ...app.launchSpec(), continue: true }]);
   $("#shellBtn").onclick = () => app.open([{ kind: "shell", cwd: app.dir, account: app.S.account }]);
   $("#dir").onclick = async () => { const d = await hex.pickDir(); if (d) app.setDir(d); };

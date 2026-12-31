@@ -183,6 +183,10 @@ h2 { font-size:12px; margin:16px 0 8px; color:var(--text); font-weight:600; }
 .sidehead { display:flex; align-items:center; gap:4px; margin:0 2px 10px; }
 .sidehead h2 { margin:0; font-size:14px; letter-spacing:-.01em; }
 .warnline { color:var(--warn); font-size:12px; }
+.fleet { color:var(--muted); font-size:12px; margin:0 9px 8px; }
+.modal:has(.diff) { width:min(1000px, 92vw); max-width:none; }
+.diff { max-height:62vh; overflow:auto; margin:10px 0 0; font:12px/1.5 var(--mono); user-select:text; }
+.diff .file { color:var(--text); font-weight:600; } .diff .hunk { color:var(--muted); } .diff .add { color:var(--ok); } .diff .del { color:var(--bad); }
 .empty { padding:12px 2px; }
 .wsgroup { margin-bottom:6px; }
 .wsgroup.multi { border-left:2px solid var(--line); padding-left:6px; margin-left:2px; }

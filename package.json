@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "sandbox": "node tools/sandbox.mjs",
-    "test": "node test.js && node --test --test-reporter=spec tools/manager.test.cjs tools/linux.test.cjs",
+    "test": "node test.js && node --test --test-reporter=spec tools/manager.test.cjs tools/linux.test.cjs tools/git.test.cjs",
     "smoke": "node tools/sandbox.mjs --smoke",
     "check": "npm test && npm run smoke",
     "dist": "electron-builder --win nsis --publish never",

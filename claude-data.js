@@ -73,12 +73,46 @@ function context(text) {
   return { tokens, model: e.message.model };
 }
 
-function sessionContext(dir, id) {
+// All tokens a conversation used so far. Reads only what was added since the last look.
+const totals = new Map(); // file -> { offset, sum, replies, busy }
+function used(file) {
+  let t = totals.get(file);
+  if (!t) totals.set(file, t = { busy: Promise.resolve() });
+  return t.busy = t.busy.then(() => count(file, t)).catch(() => null);
+}
+async function count(file, t) {
+  const f = await fs.promises.open(file, "r");
+  try {
+    const { size } = await f.stat();
+    if (!t.sum || size < t.offset) Object.assign(t, { offset: 0, sum: { input: 0, cached: 0, output: 0 }, replies: new Map() });
+    const buf = Buffer.alloc(Math.min(size - t.offset, 4 * 1024 * 1024));
+    while (t.offset < size) {
+      const { bytesRead } = await f.read(buf, 0, buf.length, t.offset);
+      const end = buf.subarray(0, bytesRead).lastIndexOf(10) + 1;
+      if (!end && bytesRead < 4 * 1024 * 1024) break; // half a line: next time
+      t.offset += end || bytesRead; // a line over 4 MB is skipped
+      for (const e of parse(buf.toString("utf8", 0, end))) {
+        const u = e?.type === "assistant" && e.message?.usage;
+        if (!u) continue;
+        const now = { input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0), cached: u.cache_read_input_tokens || 0, output: u.output_tokens || 0 };
+        // One reply is written as several lines that repeat its usage: count only the newest.
+        const id = e.message.id || e.uuid, before = t.replies.get(id);
+        for (const k in now) t.sum[k] += now[k] - (before?.[k] || 0);
+        t.replies.set(id, now);
+      }
+    }
+    return { ...t.sum };
+  } finally { await f.close(); }
+}
+
+async function sessionContext(dir, id) {
   const root = path.join(dir, "projects");
   try {
     for (const folder of fs.readdirSync(root)) {
       const file = path.join(root, folder, `${id}.jsonl`);
-      if (fs.existsSync(file)) return context(slice(file, 524288, true));
+      if (!fs.existsSync(file)) continue;
+      const c = context(slice(file, 524288, true));
+      return c && { ...c, used: await used(file) };
     }
   } catch {}
   return null;
@@ -171,4 +205,4 @@ function history(dir) {
   return { claude, shell };
 }
 
-module.exports = { sharedUsage, sessions, sessionContext, usage, usageSplit, history, shellHistory, describe, context };
+module.exports = { sharedUsage, sessions, sessionContext, usage, usageSplit, history, shellHistory, describe, context, used };

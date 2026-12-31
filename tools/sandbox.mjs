@@ -253,6 +253,38 @@ else {
         await sleep(1620);
       }
       await js("hex.killAll()");
+    } else if (process.argv.includes("--git")) {
+      // Two agents from the start form, each in its own worktree; then the diff window, the status line and the token count.
+      const git = (dir, ...a) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]);
+      fs.writeFileSync(path.join(cwd, "login.js"), "const valid = false;\n");
+      git(cwd, "init", "-q"); git(cwd, "add", "."); git(cwd, "commit", "-qm", "start");
+      await js("app.apply({askNames:false}).then(()=>{$('#options').click(); $('#worktree').click(); $('#count').value='2'})");
+      await shot("git-options");
+      await js("$('#go').click()");
+      await until("two worktrees", () => js("app.panes.size===2 && [...app.panes.values()].every(p=>p.alive && p.spec.cwd.includes('shop.worktrees'))"));
+      const dirs = await js("[...app.panes.values()].map(p=>p.spec.cwd)");
+      if (dirs[0] === dirs[1]) throw Error("Both agents share a folder");
+      fs.writeFileSync(path.join(dirs[0], "login.js"), "const valid = true;\n");
+      fs.writeFileSync(path.join(dirs[0], "new file.js"), "// <img src=x>\n");
+      await sleep(1500);
+      await js("hex.write([...app.panes.keys()][0], 'say hello\\r')");
+      await until("status line", () => js("/1 finished · 1 ready/.test($('.fleet')?.textContent)"));
+      await js("void app.showChanges([...app.panes.values()][0])");
+      await until("diff window", () => js("$('.diff .add')?.textContent.trim()"));
+      if (!await js("$('.diff .del').textContent.includes('false') && $('.diff').textContent.includes('<img src=x>') && !$('.diff img') && /^2 files/.test($('.modal p').textContent)")) throw Error("Wrong changes");
+      await shot("git-changes");
+      await js("$('.modal .actions button').click(); $('#count').value='1'; app.show(null)");
+      await js("app.resume(app.sessionList.find(s=>s.id.startsWith('00000000')))");
+      await until("resumed", () => js("app.focus?.spec.sessionId?.startsWith('00000000') && app.focus.alive"));
+      await js("app.openCard=app.focus.uid; app.renderSide()");
+      await until("token count", () => js("/Used so far: \\d+ in/.test($('.ctx')?.textContent)"));
+      await js("$('.ctx').scrollIntoView({block:'end'})");
+      await shot("git-tokens");
+      // The second worktree fails: the first agent still starts, and the user is told.
+      const panes = await js("app.panes.size");
+      await js("app.open([{...app.launchSpec(),worktree:true},{...app.launchSpec(),cwd:'/',worktree:true}])");
+      await until("one of two started", () => js(`app.panes.size===${panes + 1} && app.focus.alive && app.focus.spec.cwd.includes('shop.worktrees') && document.body.textContent.includes('Only 1 of 2 agents started. This folder is not a git project.')`));
+      await js("hex.killAll()");
     } else if (measure) {
       await (await import("./bench.mjs")).benchmark({child,js,root,sleep,until,cdp});
     } else if (deep) {
@@ -609,7 +641,7 @@ else {
     });
     if (!await js("app.focus.spec.composer===true && !app.focus.comp.el.hidden")) throw Error("Lost pane composer preference on restore");
     }
-    if (!process.argv.includes('--boss') && !process.argv.includes('--speed') && !deep && !measure && !probe) await (await import("./review.mjs")).review({js,cdp,shot,until,sleep});
+    if (!process.argv.includes('--boss') && !process.argv.includes('--git') && !process.argv.includes('--speed') && !deep && !measure && !probe) await (await import("./review.mjs")).review({js,cdp,shot,until,sleep});
     if (smoke && !measure && !probe) {
       const ds = await js(`(async()=>{const p=document.querySelector('#provider'),was=p.value;p.value='deepseek';p.onchange({target:p});
         const a=app.launchSpec(),c=app.launchSpec('claude'),r={label:document.querySelector('#go').textContent,ds:[a.kind,a.account,a.model].join(),claude:c.account,listed:app.accounts.includes('deepseek'),still:(await hex.accounts()).includes('deepseek')};

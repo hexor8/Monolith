@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, clipboard, ClipboardItem, nativeImage, Menu, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, clipboard, ClipboardItem, nativeImage, Menu, Notification, shell } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -9,6 +9,7 @@ const hooks = require("./lib/hooks");
 const winhelper = require("./lib/winhelper");
 const resources = require("./lib/resources");
 const wispr = require("./lib/wispr");
+const git = require("./lib/git");
 const { jsonFile } = require("./lib/store");
 
 const TerminalColors = require("./ui/lib/terminal-colors");
@@ -158,10 +159,19 @@ function createWindow() {
       relaunchCommand: `"${process.execPath}" "${app.getAppPath()}"`, appIconPath: path.join(__dirname, "ui", "icon.ico") });
 }
 
+// Looks once per start whether HEXOR_8 released a newer MONOLITH. Nothing is downloaded here.
+const newVersion = () => fetch("https://api.github.com/repos/hexor8/Monolith/releases/latest", { signal: AbortSignal.timeout(8000) })
+  .then((r) => r.json()).then(({ tag_name }) => {
+    const v = /^v(\d+\.\d+\.\d+)$/.exec(tag_name)?.[1];
+    if (v && v.localeCompare(app.getVersion(), "en", { numeric: true }) > 0)
+      new Notification({ title: `MONOLITH ${v} is out`, body: "Close MONOLITH, then run monolith-update in a terminal." }).show();
+  }).catch(() => {}); // offline: try again next start
+
 app.whenReady().then(() => {
   app.setAppUserModelId("dev.hexor8.monolith");
   Menu.setApplicationMenu(null);
   createWindow();
+  if (process.platform === "linux") newVersion();
 
   ipcMain.handle("init", () => ({
     desktopGlass,
@@ -218,6 +228,8 @@ app.whenReady().then(() => {
   ipcMain.handle("usage:split", (_e, limits) => data.usageSplit(limits));
   ipcMain.handle("sessions", (_e, name) => data.sessions(account(name).dir, 60));
   ipcMain.handle("context", (_e, name, id) => data.sessionContext(account(name).dir, id));
+  ipcMain.handle("git:worktree", (_e, cwd, title) => git.worktree(cwd, title));
+  ipcMain.handle("git:changes", (_e, cwd) => git.changes(cwd));
   ipcMain.handle("history", (_e, name) => data.history(account(name).dir));
   ipcMain.handle("sessionOpen", (_e, name, id) => ptys.transcriptExists(account(name), id));
 
