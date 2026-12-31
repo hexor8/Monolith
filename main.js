@@ -116,7 +116,8 @@ function createWindow() {
   const area = screen.getPrimaryDisplay().workArea;
   win = new BrowserWindow({
     width: Math.min(1320, area.width), height: Math.min(820, area.height), minWidth: 760, minHeight: 480, title: "MONOLITH",
-    icon: path.join(__dirname, "ui", "icon.png"),
+    // The Linux package keeps this picture next to the app, for the menu entry.
+    icon: app.isPackaged && process.platform === "linux" ? path.join(process.resourcesPath, "icon.png") : path.join(__dirname, "ui", "icon.png"),
     ...(desktopGlass ? {
       frame: false, transparent: true, resizable: false, backgroundColor: "#00000000"
     } : {
