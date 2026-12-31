@@ -37,7 +37,7 @@ const app = {
       return { background: this.hasBackdrop ? "#00000000" : S.bgColor, cursorAccent: S.bgColor,
         ...(S.claudeTerminal === "custom" ? TerminalColors.palette(S) : {}) };
     }
-    const a = kind === "codex" ? S.codexColor : S.claudeStyle ? "#ffa882" : this.accent();
+    const a = kind === "opencode" ? "#c4a5fc" : kind === "codex" ? S.codexColor : S.claudeStyle ? "#ffa882" : this.accent();
     return { background: this.hasBackdrop ? "#00000000" : S.bgColor, foreground: S.fgColor, cursor: a, cursorAccent: S.bgColor, selectionBackground: "#3c3c3c",
       black: "#1e1e1e", red: S.errorColor, green: S.successColor, yellow: S.warningColor, blue: S.codexColor, magenta: "#9d7cd8", cyan: "#56b6c2",
       white: "#c8c8c8", brightBlack: S.claudeStyle ? "#b9b4ab" : "#808080", brightRed: a, brightGreen: "#9ee6a8", brightYellow: "#f0d399", brightBlue: "#83b4f8",
@@ -70,7 +70,7 @@ const app = {
         const spec = w.panes[id];
         const p = new Pane(this, { ...spec, uid: id, kind: spec.kind === "login" ? "shell" : spec.kind });
         this.panes.set(id, p);
-        if (p.spec.kind === "shell" || (this.S.autoResume && p.spec.kind === "claude")) this.queueStart.push(p); else p.showOverlay();
+        if (p.spec.kind === "shell" || (this.S.autoResume && !p.spec.asleep && p.spec.kind === "claude")) this.queueStart.push(p); else p.showOverlay();
       }
       this.addWorkspace({ id: w.id, name: w.name, renamed: w.renamed, tree: w.tree, max: ids.includes(w.max) ? w.max : null, focus: ids.includes(w.focus) ? w.focus : ids[0] });
     }
@@ -92,11 +92,11 @@ const app = {
   },
   async nameAgents(specs, action = "Start") {
     if (!this.S.askNames) return true;
-    const pending = specs.filter(s => ["claude", "codex"].includes(s.kind) && (!s.title?.trim() || s.title.trim() === "~"));
+    const pending = specs.filter(s => ["claude","codex","opencode"].includes(s.kind) && (!s.title?.trim() || s.title.trim() === "~"));
     if (!pending.length) return true;
     const fields = pending.map((s, i) => ({
-      name: "agent" + i, label: (s.kind === "codex" ? "Codex" : isDeepseek(s) ? "DeepSeek" : "Claude") + " · " + shortPath(s.cwd, this.info.home),
-      value: (s.kind === "codex" ? "Codex " : isDeepseek(s) ? "DeepSeek " : "Claude ") + (this.panes.size + i + 1), agentName: true
+      name: "agent" + i, label: (s.kind === "opencode" ? "OpenCode" : s.kind === "codex" ? "Codex" : isDeepseek(s) ? "DeepSeek" : "Claude") + " · " + shortPath(s.cwd, this.info.home),
+      value: (s.kind === "opencode" ? "OpenCode " : s.kind === "codex" ? "Codex " : isDeepseek(s) ? "DeepSeek " : "Claude ") + (this.panes.size + i + 1), agentName: true
     }));
     const result = await this.form(pending.length === 1 ? "Name your agent" : "Name your agents", fields, action);
     if (!result) return false;
@@ -210,7 +210,7 @@ const app = {
     const w = this.wsOf(p);
     if (!w) return;
     const s = p.spec;
-    const spec = { kind: kind || (s.kind === "login" ? "shell" : s.kind), cwd: s.cwd, codexAccount: s.kind === "codex" ? s.codexAccount : this.S.codexAccount, account: kind === "claude" && (s.kind !== "claude" || isDeepseek(s)) ? this.S.account : s.account, model: s.model, effort: s.effort };
+    const spec = { kind: kind || (s.kind === "login" ? "shell" : s.kind), cwd: s.cwd, codexAccount: s.kind === "codex" ? s.codexAccount : this.S.codexAccount, account: kind === "claude" && (s.kind !== "claude" || isDeepseek(s)) ? this.S.account : s.account, model: (kind||s.kind)==="opencode" ? (s.kind==="opencode"?s.model:"") : s.model, effort: s.effort };
     if (!await this.nameAgents([spec]) || !this.panes.has(p.uid)) return;
     const n = new Pane(this, spec);
     this.panes.set(n.uid, n);
@@ -230,6 +230,7 @@ const app = {
     const running = [...this.panes.values()].filter((x) => !here.has(x.uid) && x.alive);
     this.menu(anchor, [{ head: dir === "h" ? "Split right" : "Split down" },
       [`New Claude agent  ·  ${acct}`, () => this.split(p, dir, "claude")],
+      ...(this.info.openCode ? [["New OpenCode agent",()=>this.split(p,dir,"opencode")]] : []),
       ["New Codex agent", () => this.split(p, dir, "codex")],
       ["New " + this.info.shell, () => this.split(p, dir, "shell")],
       ...(running.length ? [null, { head: "Move a running agent here" }, ...running.map((x) => [`${x.spec.title}  ·  ${STATES[x.state][0]}`, () => this.moveInto(x, p, dir)])] : [])]);
@@ -263,10 +264,10 @@ const app = {
   },
 
   async closePane(p, ask = true) {
-    if (ask && p.alive && !(await this.confirm(`Close “${p.spec.title}”?`, p.spec.kind === "claude" ? "Claude stops. The conversation is saved and stays under Recently closed." : p.spec.kind === "codex" ? "Codex stops. Use Resume Codex to reopen a saved chat." : "The shell and anything running in it stop.", "Close"))) return p.focusInput();
+    if (ask && p.alive && !(await this.confirm(`Close “${p.spec.title}”?`, p.spec.kind === "claude" ? "Claude stops. The conversation is saved and stays under Recently closed." : p.spec.kind === "opencode" ? "OpenCode stops. Resume from Recently closed." : p.spec.kind === "codex" ? "Codex stops. Use Resume Codex to reopen a saved chat." : "The shell and anything running in it stop.", "Close"))) return p.focusInput();
     await p.stop();
     this.rememberName(p.spec);
-    if (p.spec.kind === "claude" && p.spec.sessionId)
+    if (["claude","opencode"].includes(p.spec.kind) && p.spec.sessionId)
       this.state.closed = [{ ...p.spec, at: Date.now() }, ...this.state.closed.filter((c) => c.sessionId !== p.spec.sessionId)].slice(0, 40);
     const w = this.wsOf(p);
     this.manager.remove(p);
@@ -301,6 +302,7 @@ const app = {
     this.menu(anchor, [
       { head: "2 × 2 · Keep existing panes" },
       ["Fill with Claude", () => this.applyPreset(4, "claude")],
+      ...(this.info.openCode ? [["Fill with OpenCode",()=>this.applyPreset(4,"opencode")]] : []),
       ["Fill with Codex", () => this.applyPreset(4, "codex")],
       ...(missing > 1 ? [["Alternate Claude and Codex", () => this.applyPreset(4, "alternate")]] : []),
     ]);
@@ -323,7 +325,7 @@ const app = {
       const previous = additions.at(-1) || this.panes.get(ids.at(-1)).spec;
       const kind = provider === "alternate" ? (previous.kind === "claude" ? "codex" : "claude")
         : provider || (base.kind === "login" ? "claude" : base.kind);
-      additions.push({ kind, cwd: base.cwd, codexAccount: base.kind === "codex" ? base.codexAccount : this.S.codexAccount, account: base.kind === "claude" && !(provider && isDeepseek(base)) ? base.account : this.S.account, model: base.model, effort: base.effort });
+      additions.push({ kind, cwd: base.cwd, codexAccount: base.kind === "codex" ? base.codexAccount : this.S.codexAccount, account: base.kind === "claude" && !(provider && isDeepseek(base)) ? base.account : this.S.account, model: kind==="opencode" && base.kind!=="opencode" ? "" : base.model, effort: base.effort });
     }
     if (!await this.nameAgents(additions)) return;
     for (const spec of additions) {
@@ -364,6 +366,10 @@ const app = {
   },
 
   // ================================================================ pane actions
+  sleepItems(p){
+    if(p.spec.asleep)return [["Wake",()=>p.start()]];
+    return p.alive && p.spec.kind==="claude" ? [["Sleep",()=>p.sleepAgent()]] : [];
+  },
   paneAction(p, a, anchor) {
     if (a === "actions") this.menu(anchor, [
       ["Split right…", () => this.splitPicker(p, "h", anchor)],
@@ -371,6 +377,7 @@ const app = {
       ["Four equal panes…", () => this.quad(p, anchor)],
       ["Maximize / restore", () => this.toggleMax(p)],
       ...(p.chat || (p.spec.kind === "codex" && this.codexAccounts.length > 1) ? [["Switch account…", () => this.paneAccountMenu(p, anchor)]] : []),
+      ...this.sleepItems(p),
       ["Rename", () => this.renamePane(p)], ["Close pane", () => this.closePane(p)]
     ]);
     if (a === "splitR") this.splitPicker(p, "h", anchor);
@@ -381,7 +388,7 @@ const app = {
     if (a === "close") this.closePane(p);
   },
   async restartPane(p) {
-    if (p.alive && !(await this.confirm(`Restart “${p.spec.title}”?`, p.spec.kind === "claude" ? "Claude stops and starts again on the same conversation." : p.spec.kind === "codex" ? "Codex starts a new conversation." : "The shell stops and starts again.", "Restart"))) return;
+    if (p.alive && !(await this.confirm(`Restart “${p.spec.title}”?`, p.spec.kind === "claude" ? "Claude stops and starts again on the same conversation." : p.spec.kind === "opencode" ? "OpenCode restarts with the same session." : p.spec.kind === "codex" ? "Codex starts a new conversation." : "The shell stops and starts again.", "Restart"))) return;
     p.restart();
   },
   async renamePane(p) {
@@ -711,10 +718,35 @@ const app = {
   },
 
   // ================================================================ wispr
+  voice(){
+    return dictation(this.info.platform,this.S.dictation,this.info.wispr);
+  },
+  voiceButton(b){
+    const name=this.voice();
+    b.hidden=!name;
+    b.title=name?"Dictate with "+name:"Dictation unavailable";
+    b.setAttribute("aria-label",b.title);
+    if(name!=="Wispr Flow"){
+      b.classList.remove("rec");
+      b.removeAttribute("aria-pressed");
+    }
+  },
   async wispr() {
     const b = $("#wisprBtn");
-    if (!this.focus?.alive) this.toast("Tip: focus a pane first so the text lands there");
-    this.focus?.focusInput();
+    const name=this.voice(), p=this.focus;
+    if(!name)return;
+    if(!p?.alive || !["claude","codex","opencode"].includes(p.spec.kind))
+      return this.toast("Focus a running agent first.");
+    if(this.info.platform==="darwin" || name==="Windows voice typing"){
+      if(p.comp.el.hidden)p.toggleComposer();
+      p.comp.ta.focus({preventScroll:true});
+      if(this.info.platform==="darwin")return this.toast(name==="Wispr Flow"?
+        "Use your Wispr Flow shortcut in the message box.":"Use your Dictation shortcut. Set it in System Settings → Keyboard → Dictation.");
+      if(document.activeElement!==p.comp.ta)return this.toast("Open the message box and press Win + H.");
+      const result=await hex.wispr(true);
+      return this.toast((result.ok?"":"Press Win + H. ")+"If voice typing does not open, check Settings → Privacy & security → Speech.");
+    }
+    p.focusInput();
     const r = await hex.wispr();
     if (!r.ok) return this.toast(r.error || "Wispr Flow did not respond", "bad");
     const on = !b.classList.contains("rec");
@@ -784,12 +816,58 @@ const app = {
     if (!this.S.sidebar) this.apply({ sidebar: true }); else this.renderSide();
     if (tab === "system") this.sampleSystem();
   },
+  readings:new Map(),
+  usageChoices(){
+    return [...this.accounts.map(a=>["claude:"+a,"Claude · "+a]),
+      ...this.codexAccounts.map(a=>["codex:"+a,"Codex · "+a]),
+      ...(this.info.openCode?[["opencode","OpenCode"]]:[])];
+  },
+  usageSelection(){
+    const s=this.focus?.spec;
+    const follow=s?.kind==="codex"?"codex:"+s.codexAccount:s?.kind==="opencode"?"opencode":"claude:"+(this.focus?.chat?s.account:this.S.account);
+    const choices=this.usageChoices();
+    return choices.find(([k])=>k===this.S.usageChoice) || choices.find(([k])=>k===follow) || choices[0];
+  },
+  reading(key){
+    const prev=this.readings.get(key);
+    if(prev && Date.now()-prev.time<180000)return prev.data;
+    const pending={time:Date.now(),data:prev?.data};
+    this.readings.set(key,pending);
+    hex.tracker(...key.split(":")).then(data=>{
+      if(this.readings.get(key)!==pending)return;
+      pending.data=data;
+      this.renderSideSoon();
+    });
+    return pending.data;
+  },
+  readingRows(key){
+    const u=this.reading(key);
+    const text=s=>h("div",{className:"muted small",textContent:s});
+    if(!u)return [text("Reading usage…")];
+    if(u.error)return [text("Not available · "+u.error)];
+    const rows=u.limits.map(l=>this.meter(l.label,l.reset && l.reset<=Date.now()?null:l.percent,l.reset?resetsIn(new Date(l.reset).toISOString()):""));
+    if(!rows.length)rows.push(text(key==="opencode"?"No published limit":"Limits not available"));
+    if(u.tokens!=null)rows.push(text(u.tokens.toLocaleString()+" tokens"+(key==="opencode"?" in + out":" lifetime")));
+    if(u.cost!=null)rows.push(text("Reported cost $"+u.cost.toFixed(3)));
+    if(key==="opencode" && this.focus?.spec.kind==="opencode" && /-free$/.test(this.focus.spec.model))rows.push(text("Selected model · Free"));
+    rows.push(text(Date.now()-u.at<60000?"Read just now":"Last read "+ago(u.at)+" ago"));
+    return rows;
+  },
   renderOverview() {
-    const a = this.focus?.chat ? this.focus.spec.account : this.S.account;
+    const [key,label]=this.usageSelection();
+    $("#usageChoice").textContent=label+" ▾";
+    $("#usageChoice").title=this.S.usageChoice==="follow"?"Following selected agent":label;
+    if(!key.startsWith("claude:")){
+      $("#usageTime").textContent="";
+      $("#usageLink").title="All accounts and usage details";
+      put($("#limits"),...this.readingRows(key));
+      return this.renderTotals();
+    }
+    const a=key.slice(7);
     const u = this.usageInfo[a] || {}, last = this.state.usageLog[a]?.at(-1);
     const cached = !!u.error && !u.expired && u.error !== "Not signed in" && this.authInfo[a]?.loggedIn !== false;
     const at = u.at || (cached && last?.t);
-    $("#usageTime").textContent = at ? new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : a;
+    $("#usageTime").textContent = at ? new Date(at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "";
     $("#usageLink").title = a + " · Open all accounts and usage details";
     const rows = [["5 hours","five"],["Weekly","week"]].map(([label,k]) => {
       const reading = !u.error && u[k];
@@ -875,10 +953,10 @@ const app = {
   },
   agentCard(p, n) {
     const s = p.spec, open = this.openCard === p.uid;
-    const label = this.manager.label(p) || (p.done ? "Finished · New" : !this.S.classic && p.state === "waiting" && !p.finished ? "Ready" : p.statusLabel);
-    const provider = isDeepseek(s) ? "DeepSeek" : s.kind === "claude" ? "Claude" : s.kind === "codex" ? "Codex" : s.kind === "login" ? "Sign in" : this.info.shell;
+    const label = p.spec.asleep ? "Asleep" : p.spec.kind==="opencode" && p.needsInput ? p.statusLabel : this.manager.label(p) || (p.done ? "Finished · New" : !this.S.classic && p.state === "waiting" && !p.finished ? "Ready" : p.statusLabel);
+    const provider = isDeepseek(s) ? "DeepSeek" : s.kind === "claude" ? "Claude" : s.kind === "opencode" ? "OpenCode" : s.kind === "codex" ? "Codex" : s.kind === "login" ? "Sign in" : this.info.shell;
     const act = (name, title, fn) => ibtn(name, title, (e) => { e.stopPropagation(); fn(); }, "icon xs");
-    const agent = ["claude","codex"].includes(s.kind);
+    const agent = ["claude","codex","opencode"].includes(s.kind);
     if(agent) p.el.querySelector(".ptitle").textContent=p.displayTitle;
     const tools = h("div", { className: "atools" },
       this.manager.pane && agent && p!==this.manager.pane ? act("splitR","Show beside boss",()=>this.manager.show(p)) : null,
@@ -887,6 +965,7 @@ const app = {
       act("folder", "Open folder", () => hex.openDir(s.cwd)),
       p.term ? act("copy", "Copy output", () => { hex.clipWrite(p.screenText()); this.toast("Copied the output"); }) : null);
     const select = () => {
+      if(p.spec.asleep)void p.start();
       const w = this.wsOf(p);
       if (w?.max && w.max !== p.uid) { w.max = null; this.layout(w); this.changed(); }
       this.focusPane(p);
@@ -913,7 +992,7 @@ const app = {
         e.preventDefault();
         const group = this.wsOf(p);
         this.menu(card, [
-          ...this.manager.menu(p),
+          ...this.manager.menu(p), ...this.sleepItems(p),
           ...this.moveItems(group,Layout.ids(group.tree).length>1 ? p.uid : null),
           ...(group && Layout.ids(group.tree).length > 1 ? [["Separate", () => this.separate(group)]] : []),
           [open ? "Hide details" : "Show details", details],
@@ -927,8 +1006,8 @@ const app = {
         if (e.key === " ") details(); else select();
       } },
       h("div", { className: "arow" }, h("i", { className: "tdot" }), h("b", { className: "aname", textContent: p.displayTitle, title: s.cwd }), h("span", { className: "provider", textContent: provider }), tools),
-      h("div", { className: "arow sub" }, this.studio ? h("span", {className:"agentKind",textContent:provider}) : null, h("span", { className: p.done ? "astate unseen" : "astate", textContent: label }), !this.S.classic && s.kind !== "claude" ? null : s.kind === "shell" ? h("span", { className: "achip", textContent: "shell" }) : h("span", { className: "achip", textContent: s.kind === "codex" ? "Codex" : s.account }),
-        n <= 9 ? h("kbd", { textContent: `ctrl ${n}`, title: `Ctrl+${n} goes to this tab` }) : null));
+      h("div", { className: "arow sub" }, this.studio ? h("span", {className:"agentKind",textContent:provider}) : null, h("span", { className: p.done ? "astate unseen" : "astate", textContent: label }), !this.S.classic && s.kind !== "claude" ? null : s.kind === "shell" ? h("span", { className: "achip", textContent: "shell" }) : h("span", { className: "achip", textContent: s.kind === "opencode" ? "OpenCode" : s.kind === "codex" ? "Codex" : s.account }),
+        n <= 9 ? h("kbd", { textContent: Keys.label(`ctrl ${n}`,app.info.platform), title: Keys.label(`Ctrl+${n} goes to this tab`,app.info.platform) }) : null));
     if(agent && p.alive && p.activity && p.activity!==label) card.append(h("div",{className:"agentActivity",textContent:p.activity,title:p.activity}));
     if(this.manager.pane && agent && p!==this.manager.pane){
       const quick=h("div",{className:"atools quickWorker"});
@@ -939,7 +1018,7 @@ const app = {
     }
     if (this.studio) card.insertAdjacentHTML("afterbegin", providerMark(s));
     if (open) {
-      const rows = [["Doing", p.activity], ["Folder", s.cwd], ["Model", s.kind === "claude" ? s.model || "default" : ""], ["Running for", p.startedAt && p.alive ? dur(p.startedAt) : ""],
+      const rows = [["Doing", p.activity], ["Folder", s.cwd], ["Model", ["claude","opencode"].includes(s.kind) ? s.model || "default" : ""], ["Running for", p.startedAt && p.alive ? dur(p.startedAt) : ""],
         ["Last activity", p.lastActivity ? `${ago(p.lastActivity)} ago` : ""], ["PID", p.pid ? String(p.pid) : ""], ["Exit code", p.exitCode != null ? String(p.exitCode) : ""], ["Session", s.sessionId || ""]].filter(([, v]) => v);
       const ctx = s.kind === "claude" && s.sessionId ? h("div", { className: "ctx" }) : null;
       card.append(h("div", { className: "adetail" }, h("dl", {}, rows.flatMap(([k, v]) => [h("dt", { textContent: k }), h("dd", { textContent: v, title: v })])), ctx,
@@ -957,9 +1036,9 @@ const app = {
     const all = [...this.panes.values()], live = all.filter((p) => p.alive), needs = all.filter((p) => p.state === "approval" || (p.state === "waiting" && p.done)).length;
     const approvals = all.filter(p => p.state === "approval");
     const jump = () => this.reviewNext();
-    const agents = all.filter((p) => ["claude", "codex"].includes(p.spec.kind)), tally = (fn) => agents.filter(fn).length;
+    const agents = all.filter((p) => ["claude","codex","opencode"].includes(p.spec.kind)), tally = (fn) => agents.filter(fn).length;
     const asks = (p) => p.state === "approval" || (p.state === "waiting" && p.needsInput);
-    const fleet = [[tally((p) => ["starting", "running"].includes(p.state) && p.statusLabel !== "Connected"), "working"], [tally((p) => p.statusLabel === "Connected"), "connected"], [tally(asks), "need you"], [tally((p) => p.state === "waiting" && !asks(p) && p.finished), "finished"],
+    const fleet = [[tally((p) => ["starting", "running"].includes(p.state) && !["Connected","Finished (estimated)","Error"].includes(p.statusLabel)), "working"], [tally((p) => p.statusLabel === "Connected"), "connected"], [tally(asks), "need you"], [tally((p) => (p.state === "waiting" && !asks(p) && p.finished) || p.statusLabel==="Finished (estimated)"), "finished"],
       [tally((p) => p.state === "waiting" && !asks(p) && !p.finished), "ready"], [tally((p) => p.state === "failed"), "failed"]].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(" · ");
     const history = ibtn("clock", "Recent and recently closed", () => {
       this.showRecent = !this.showRecent;
@@ -976,7 +1055,7 @@ const app = {
       (!this.S.classic || this.showRecent) && approvals.length ? h("button", { className: "review", textContent: `Review ${approvals.length}`, title: "Go to next approval", onclick: jump }) : null,
       h("span", { className: "grow" }),
       history, !this.showRecent && live.length ? ibtn("stop", "Stop all agents", () => this.stopAll(), "icon sm danger-i") : null,
-      ibtn("plus", "New agent (Ctrl+T)", () => this.show(null), "icon sm"));
+      ibtn("plus", Keys.label("New agent (Ctrl+T)",app.info.platform), () => this.show(null), "icon sm"));
     const groups = this.workspaces.map((w, i) => {
       const ids = Layout.ids(w.tree), cards = ids.map((id) => this.agentCard(this.panes.get(id), i + 1));
       if (ids.length === 1) return h("div", { className: `wsgroup ${w === this.active ? "on" : ""}` }, cards);
@@ -987,12 +1066,12 @@ const app = {
         }, onclick: () => this.show(w), ondblclick: () => this.renameWorkspace(w) }), cards);
     });
     if (!this.showRecent) {
-      put(el, head, agents.length > 1 && fleet ? h("p", { className: "fleet", textContent: fleet, role: "status" }) : null, ...(groups.length ? groups : [h("p", { className:"muted empty", textContent:"No agents yet. Press + or Ctrl+T to start one." })]));
+      put(el, head, agents.length > 1 && fleet ? h("p", { className: "fleet", textContent: fleet, role: "status" }) : null, ...(groups.length ? groups : [h("p", { className:"muted empty", textContent:Keys.label("No agents yet. Press + or Ctrl+T to start one.",this.info.platform) })]));
       return;
     }
     const reopen = s => { this.showRecent = false; this.renderSide(); this.resume(s); };
     const closed = this.state.closed.slice(0, 8).map((c) => h("button", { className: "item", title: c.cwd, onclick: () => reopen(c) },
-      h("span", { textContent: c.title }), h("span", { className: "muted", textContent: `${c.account} · ${ago(c.at)}` })));
+      h("span", { textContent: c.title }), h("span", { className: "muted", textContent: `${c.kind==="opencode"?"OpenCode":c.account} · ${ago(c.at)}` })));
     const recent = (this.sessionList || []).filter(s => !all.some(p => p.spec.sessionId === s.id)).slice(0,12);
     const links = recent.map(s => {
       const b = ibtn("clock", "Resume", () => reopen(s), "recentLink");
@@ -1041,6 +1120,8 @@ const app = {
             : `${Math.round((week.elsewhere / (week.used || 1)) * 100)}% of this week's use was not from this PC${week.idle >= 1 ? ` (${Math.round(week.idle)} points for certain)` : ""}. This PC: ${(week.tokens / 1e6).toFixed(1)}M tokens.` }) : null);
     });
     const newest = Math.max(0, ...this.accounts.map((a) => this.usageInfo[a]?.at || 0));
+    if(!this.studio || this.expandedLower) for(const [key,label] of this.usageChoices()) if(!key.startsWith("claude:"))
+      cards.push(h("div",{className:"acard"},h("b",{textContent:label}),...this.readingRows(key)));
     put(el, ...cards, h("div", { className: "arow foot" }, h("span", { className: "muted small", textContent: newest ? `Updated ${ago(newest)} ago` : "",
       title: "Email comes from `claude auth status`. The 5-hour and weekly numbers come from the endpoint Claude's /usage screen reads; it is not a documented API." }), h("span", { className: "grow" }),
     h("button", { className: "ghost sm", textContent: "Refresh", onclick: () => this.refreshUsage(true) }), h("button", { className: "ghost sm", textContent: "+ Account", onclick: () => this.addAccount() })));
@@ -1129,18 +1210,27 @@ const app = {
 
   // ================================================================ home
   updateProvider() {
+    const oc = $("#provider").value === "opencode";
+    $("#ocOptions").hidden=!oc;
+    $("#filter").placeholder=oc?"Search recent OpenCode chats":"Search recent Claude chats";
+    if(oc && $("#ocModel").length===1) hex.openCode("models",this.dir).then(models=>{
+      const select=$("#ocModel");
+      if(select.length===1) for(const model of models)
+        select.add(new Option(model+(/-free$/.test(model)?" · Free":""),model));
+    });
     const codex = $("#provider").value === "codex", deepseek = $("#provider").value === "deepseek";
-    for (const id of ["account", "model", "effort"]) $("#" + id).hidden = codex || deepseek;
+    for (const id of ["account", "model", "effort"]) $("#" + id).hidden = oc || codex || deepseek;
     $("#history").hidden = codex;
     $("#codexAccount").hidden = !codex;
     const count = +$("#count").value;
-    $("#go").textContent = count > 1 ? "Start " + count + " agents" : codex ? "Start Codex" : deepseek ? "Start DeepSeek" : "Start Claude";
+    $("#go").textContent = count > 1 ? "Start " + count + " agents" : oc ? "Start OpenCode" : codex ? "Start Codex" : deepseek ? "Start DeepSeek" : "Start Claude";
     $("#contBtn").textContent = codex ? "Resume Codex…" : "Continue last";
     $("#access").hidden = !codex;
     $("#access").textContent = this.S.codexFullAccess ? "Full Access · No approvals or sandbox. Change in Settings." : "Using Codex CLI permissions";
   },
   homeAccount() { return $("#provider").value === "deepseek" ? "deepseek" : $("#account").value; },
   launchSpec(kind = $("#provider").value) {
+    if (kind === "opencode") return {kind,cwd:this.dir,model:$("#provider").value===kind ? $("#ocModel").value : ""};
     if (kind === "deepseek") return { kind: "claude", cwd: this.dir, account: "deepseek", codexAccount: $("#codexAccount").value, model: "", effort: "" }; // its settings.json picks the model
     return { kind, cwd: this.dir, account: $("#account").value, codexAccount: $("#codexAccount").value, model: $("#model").value, effort: $("#effort").value };
   },
@@ -1150,7 +1240,9 @@ const app = {
   },
   async refreshHome() {
     const acct = this.homeAccount();
-    const sessions = await hex.sessions(acct);
+    const kind=$("#provider").value;
+    const sessions = kind==="opencode" ? await hex.openCode("sessions",this.dir) : await hex.sessions(acct);
+    if(kind!==$("#provider").value)return;
     if (this.homeAccount() !== acct) return;
     this.sessionList = sessions.map((s) => ({ ...s, account: acct }));
     this.renderHistory();
@@ -1169,6 +1261,7 @@ const app = {
     const dupe = [...this.panes.values()].find((p) => p.spec.sessionId === id);
     if (dupe) { this.focusPane(dupe); if (!dupe.alive) dupe.start({manualResume:true}); return; } // one pane per conversation
     const title = this.state.names[id] || s.title || "";
+    if(s.kind==="opencode")return this.open([{...s,sessionId:id,title}],{manualResume:true});
     this.open([{ kind: "claude", cwd: s.cwd, account: s.account || this.S.account, model: s.model ?? (s.account === "deepseek" ? "" : $("#model").value), effort: s.effort ?? (s.account === "deepseek" ? "" : $("#effort").value), sessionId: id, title, renamed: !!(s.renamed || this.state.names[id]) }], {manualResume:true});
   },
   fillAccounts() {
@@ -1183,13 +1276,17 @@ const app = {
   // ================================================================ palette
   commands() {
     const p = this.focus, c = [];
-    const add = (name, run, key = "", group = "") => c.push({ name, run, key, group });
+    const add = (name, run, key = "", group = "") => c.push({ name, run, key:Keys.label(key,this.info.platform), group });
     add("New agent (home)", () => this.show(null), "ctrl+t");
+    if(this.info.openCode) {
+      add("New OpenCode agent",()=>this.open([{kind:"opencode",cwd:p?.spec.cwd||this.dir}]));
+      if(p) for(const [label,d] of [["right","h"],["down","v"]])add("Split "+label+" (new OpenCode agent)",()=>this.split(p,d,"opencode"));
+    }
     add("New Codex agent", () => this.open([{ ...this.launchSpec("codex"), cwd: p?.spec.cwd || this.dir }]));
     if (this.info.deepseek) add("New DeepSeek agent", () => this.open([{ ...this.launchSpec("deepseek"), cwd: p?.spec.cwd || this.dir }]));
     add("New Claude agent", () => this.open([{ ...this.launchSpec("claude"), cwd: p?.spec.cwd || this.dir, account: (p && !isDeepseek(p.spec) && p.spec.account) || this.S.account }]));
     if (p) {
-      if (this.studio && ["claude","codex"].includes(p.spec.kind))
+      if (this.studio && ["claude","codex","opencode"].includes(p.spec.kind))
         add(p.el.querySelector(".composerToggle").title, () => p.toggleComposer());
       add("Split right (new Claude agent)", () => this.split(p, "h", "claude"), "alt+shift+=");
       add("Split down (new Claude agent)", () => this.split(p, "v", "claude"), "alt+shift+-");
@@ -1223,10 +1320,10 @@ const app = {
     add("Add Codex account…", () => this.addAccount("codex"), "", "account");
     add("Manage accounts…", () => this.openSettings("Accounts"), "", "account setup sign in login");
     for (const s of (this.sessionList || []).slice(0, 25)) add(`Resume: ${s.title}`, () => this.resume(s), shortPath(s.cwd, this.info.home), "session search");
-    this.workspaces.forEach((w, i) => add(`Go to tab: ${this.wsName(w)}`, () => this.show(w), i < 9 ? `ctrl+${i + 1}` : ""));
+    this.workspaces.forEach((w, i) => add(`Go to tab: ${this.wsName(w)}`, () => this.show(w), i < 9 ? Keys.label(`ctrl+${i + 1}`,app.info.platform) : ""));
     for (const [t, label] of [["usage", "Usage"], ["system", "System monitor"]]) add(`Show ${label}`, () => this.setLower(t), "", "panel");
     add("Refresh usage", () => this.refreshUsage(true));
-    if (this.info.wispr) add("Dictate with Wispr Flow (toggle)", () => this.wispr());
+    if (this.voice()) add("Dictate with "+this.voice(), () => this.wispr());
     add("Stop all agents…", () => this.stopAll(), "", "emergency");
     add("Toggle side panel", () => this.apply({ sidebar: !this.S.sidebar }), "ctrl+b");
     add("Settings", () => this.openSettings(), "ctrl+,");
@@ -1250,12 +1347,12 @@ const app = {
       ["ctrl+alt+arrows", "move between panes"], ["ctrl+shift+m", "maximize pane"], ["ctrl+shift+w", "close pane"], ["ctrl+shift+f", "find in pane"], ["ctrl+b", "side panel"],
       ["ctrl+ +/-/0", "text size"], ["shift+enter", "new line"], ["ctrl+v", "paste text or image"], ["ctrl+c", "copy (when text is selected)"],
       ["shift+drag", "select text while Claude has the mouse"], ["right-click", "copy selection, or paste"]];
-    this.modal("Keyboard shortcuts", h("dl", { className: "keys" }, keys.flatMap(([k, v]) => [h("dt", { textContent: k }), h("dd", { textContent: v })])), [{ label: "Close", value: "x", kind: "primary", focus: true }]);
+    this.modal("Keyboard shortcuts", h("dl", { className: "keys" }, keys.flatMap(([k, v]) => [h("dt", { textContent: Keys.label(k,this.info.platform) }), h("dd", { textContent: v })])), [{ label: "Close", value: "x", kind: "primary", focus: true }]);
   },
 
   // ================================================================ keys
   shortcut(e) {
-    const k = e.key.toLowerCase(), c = e.ctrlKey, s = e.shiftKey, a = e.altKey, p = this.focus;
+    const k = e.key.toLowerCase(), c = Keys.primary(e,this.info.platform), s = e.shiftKey, a = e.altKey, p = this.focus;
     if (c && !a && !s && k === "k") return () => this.openPalette();
     if (c && s && k === "j" && p?.chat) return () => p.chat.show(!p.chat.visible);
     if (c && s && k === "p") return () => this.openPalette();
@@ -1263,7 +1360,11 @@ const app = {
     if (c && s && k === "w") return p && (() => this.closePane(p));
     if (c && !s && !a && k === "b") return () => this.apply({ sidebar: !this.S.sidebar });
     if (c && !a && k === ",") return () => this.openSettings();
-    if (c && k === "tab" && this.workspaces.length) return () => { const i = this.workspaces.indexOf(this.active); this.show(this.workspaces[(i + (s ? -1 : 1) + this.workspaces.length) % this.workspaces.length]); };
+    const mac=this.info.platform==="darwin";
+    if(c && this.workspaces.length && (mac ? s && ["BracketLeft","BracketRight"].includes(e.code) : k==="tab")){
+      const step=(mac?e.code==="BracketLeft":s)?-1:1;
+      return ()=>this.show(this.workspaces[(this.workspaces.indexOf(this.active)+step+this.workspaces.length)%this.workspaces.length]);
+    }
     if (c && !a && !s && /^[1-9]$/.test(k)) return this.workspaces[k - 1] && (() => this.show(this.workspaces[k - 1]));
     if (a && s && !c && (e.code === "Equal" || e.code === "NumpadAdd")) return p && (() => this.split(p, "h"));
     if (a && s && !c && (e.code === "Minus" || e.code === "NumpadSubtract")) return p && (() => this.split(p, "v"));
@@ -1308,6 +1409,7 @@ const app = {
     const saved = await hex.settings(S);
     if (revision !== this.settingsRevision) return;
     this.S = saved;
+    if("dictation" in patch)document.querySelectorAll("#wisprBtn,.dictate").forEach(b=>this.voiceButton(b));
     const switched = document.body.classList.contains("has-background") !== this.hasBackdrop;
     this.applyBackground();
     if (switched || ["claudeTerminal", ...Object.keys(TerminalColors.defaults), "claudeStyle", "colorOutput", "matchColors", "userColor", "lineHeight", "codexColor", "successColor", "warningColor", "errorColor", "theme", "accentColor", "fontSize", "fontFamily", "fgColor", "bgColor"].some((k) => k in patch)) {
@@ -1462,8 +1564,12 @@ addEventListener("keydown", (e) => {
 (async () => {
   const info = (app.info = await hex.init());
   app.S = info.settings;
+  Keys.controls(document,info.platform);
   app.accounts = info.accounts;
   if (app.S.account === "deepseek") app.S.account = "main"; // it was a Claude account before
+  $("#ocInstall").hidden=info.openCode;
+  if(info.openCode) $("#provider").add(new Option("OpenCode","opencode"));
+  else if(app.S.provider==="opencode")app.S.provider="claude";
   if (info.deepseek) $("#provider").append(h("option", { value: "deepseek", textContent: "DeepSeek" }));
   app.codexAccounts = info.codexAccounts;
   app.dir = app.S.cwd;
@@ -1479,7 +1585,12 @@ addEventListener("keydown", (e) => {
     $("#" + id).innerHTML = icon(ic, label);
   $("#acctBtn").insertAdjacentHTML("afterbegin", icon("user"));
   $("#newTab").insertAdjacentHTML("afterbegin", icon("plus"));
-  $("#wisprBtn").hidden = !info.wispr;
+  app.voiceButton($("#wisprBtn"));
+  $("#voiceSettings").hidden=!["win32","darwin"].includes(info.platform);
+  $("#voiceHelp").textContent=(info.platform==="win32"?
+    "Windows voice typing (Win + H) sends audio to Microsoft. Enable Online speech recognition in Windows Settings → Privacy & security → Speech if needed.":
+    "The mic focuses the message box. Use your configured Wispr or Apple Dictation shortcut. Enable Dictation under System Settings → Keyboard.")+
+    (info.wispr?"":" Wispr Flow was not detected. Automatic uses system dictation.");
   $("#shellBtn").textContent = info.shell;
   $("#newTab").onclick = () => app.show(null);
   $("#paletteBtn").onclick = () => app.openPalette();
@@ -1489,10 +1600,10 @@ addEventListener("keydown", (e) => {
   $("#attention").onclick = () => app.reviewNext();
   $("#studioSettings").insertAdjacentHTML("afterbegin", icon("sliders"));
   $("#studioSettings").onclick = () => app.openSettings();
-  const newAgent = ibtn("plus", "New agent (Ctrl+T)", () => app.show(null), "primary");
+  const newAgent = ibtn("plus", Keys.label("New agent (Ctrl+T)",app.info.platform), () => app.show(null), "primary");
   newAgent.append("New agent");
   const search = ibtn("search", "Commands and sessions", () => app.openPalette(), "findAgent");
-  search.append("Search", h("kbd",{textContent:"Ctrl K"}));
+  search.append("Search", h("kbd",{textContent:Keys.label("Ctrl K",app.info.platform)}));
   $("#studioNav").append(newAgent, search);
   for (const [count, glyph, title, action] of [
     [1, "single", "Focus pane / restore split", () => app.toggleMax(app.focus)],
@@ -1503,23 +1614,25 @@ addEventListener("keydown", (e) => {
     b.dataset.count = count;
     $("#arrange").append(b);
   }
+  $("#usageChoice").onclick=e=>app.menu(e.currentTarget,[["follow","Follow selected agent"],...app.usageChoices()]
+    .map(([key,label])=>[label,()=>app.apply({usageChoice:key}).then(()=>app.renderSide()),app.S.usageChoice===key]));
   $("#usageLink").onclick = () => app.setLower("usage");
   $("#systemLink").onclick = () => app.setLower("system");
   $("#wisprBtn").onclick = () => app.wispr();
   $("#acctBtn").onclick = (e) => app.accountMenu(e.currentTarget);
   $("#more").onclick = (e) => app.menu(e.currentTarget, [
     ...(app.studio ? [
-      ["New agent     Ctrl+T", () => app.show(null)],
+      [Keys.label("New agent     Ctrl+T",app.info.platform), () => app.show(null)],
       ["Claude account · " + app.S.account, () => app.accountMenu($("#more"))],
-      ...(info.wispr ? [["Dictate", () => app.wispr()]] : []),
+      ...(app.voice() ? [["Dictate with "+app.voice(), () => app.wispr()]] : []),
       ...(app.focus ? [["Split right…", () => app.splitPicker(app.focus, "h", $("#more"))],
         ["Four equal panes…", () => app.quad(app.focus, $("#more"))]] : [])
     ] : []),
-    ["Commands     Ctrl+K", () => app.openPalette()],
+    [Keys.label("Commands     Ctrl+K",app.info.platform), () => app.openPalette()],
     ["Layouts…", () => layouts(e.target.closest("button"))],
-    [app.S.sidebar ? "Hide sidebar     Ctrl+B" : "Show sidebar     Ctrl+B", () => app.apply({ sidebar: !app.S.sidebar })],
+    [app.S.sidebar ? Keys.label("Hide sidebar     Ctrl+B",app.info.platform) : Keys.label("Show sidebar     Ctrl+B",app.info.platform), () => app.apply({ sidebar: !app.S.sidebar })],
     ["Keyboard shortcuts", () => app.showKeys()],
-    ["Settings     Ctrl+,", () => app.openSettings()],
+    [Keys.label("Settings     Ctrl+,",app.info.platform), () => app.openSettings()],
   ]);
   $("#layoutBtn").onclick = (e) => layouts(e.currentTarget);
   const layouts = (anchor) => app.menu(anchor, [
@@ -1656,6 +1769,11 @@ addEventListener("keydown", (e) => {
   if (app.active) app.refreshHome();
   app.refreshChips();
   app.refreshUsage(false);
+  setInterval(async()=>{
+    const minutes=Number(app.S.sleepMinutes);
+    if(![30,60,180].includes(minutes))return;
+    for(const p of app.panes.values())if(p.alive)await p.sleepAgent(minutes*60000);
+  },60000);
   setInterval(() => app.refreshUsage(false), 300000);
   setInterval(() => app.refreshUsage(false,true,true), 45000);
   setInterval(() => { if (app.S.sidebar && !document.hidden && !$("#side").contains(document.activeElement)) app.renderSide(); }, 5000);

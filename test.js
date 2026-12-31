@@ -217,4 +217,41 @@ async function testUsageCache() {
     assert.equal(calls,2,"429 back-off");
   } finally { fs.readFileSync = read; global.fetch = request; }
 }
+
+{
+  const oc=require("./lib/opencode");
+  const spec=oc.options({model:"test/example-free"});
+  assert.deepStrictEqual(spec.args,["mini","--standalone","--session",spec.session,"--model","test/example-free"]);
+  for(const bad of ['x/&','x/"','x/%PATH%','x/y\nz'])assert.throws(()=>oc.options({model:bad}));
+  for(const good of ["openrouter/anthropic/claude-x","cloudflare/@cf/meta/llama","a/b:free"])assert.ok(oc.options({model:good}));
+  assert.throws(()=>oc.options({resume:"wrong"}));
+  assert.notStrictEqual(oc.config({key:"one"}),oc.config({key:"two"}));
+}
+
+{
+  const {normalize}=require("./lib/usage");
+  assert.equal(normalize("codex",{}).limits.length,0);
+  assert.ok(normalize("opencode",{}).error);
+  assert.equal(normalize("claude",{at:12}).at,12);
+  const source=require("fs").readFileSync(require.resolve("./lib/usage"),"utf8");
+  assert.deepStrictEqual(source.match(/account\/[\w/]+/g),["account/rateLimits/read","account/usage/read"]);
+}
+{
+  const choose=require("./ui/lib/dictation");
+  for(const platform of ["win32","darwin","linux"]){
+    const system={win32:"Windows voice typing",darwin:"Apple Dictation"}[platform]||"";
+    assert.equal(choose(platform,"system",true),system);
+    assert.equal(choose(platform,"auto",false),system);
+    assert.equal(choose(platform,"auto",true),system?"Wispr Flow":"");
+    assert.equal(choose(platform,"wispr",false),"");
+    assert.equal(choose(platform,"off",true),"");
+  }
+}
+{
+  const keys=require("./ui/lib/keys");
+  assert.ok(!keys.primary({ctrlKey:true,metaKey:false},"darwin"));
+  assert.ok(keys.primary({ctrlKey:false,metaKey:true},"darwin"));
+  assert.equal(keys.label("Ctrl+K","darwin"),"⌘+K");
+  assert.equal(keys.label("Ctrl+K","linux"),"Ctrl+K");
+}
 testUsageCache().then(testHistory).then(()=>console.log("tests passed")).catch(e=>{console.error(e); process.exitCode=1;});

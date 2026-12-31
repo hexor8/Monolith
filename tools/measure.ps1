@@ -17,11 +17,14 @@ do {
 } while ($set.Count -gt $before)
 # Private working set counts resident private pages, summed working sets can count shared pages repeatedly.
 $rows = foreach ($index in 1..5) {
-  $data = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess,WorkingSetPrivate,WorkingSet,PrivateBytes
+  $data = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property IDProcess,WorkingSetPrivate,WorkingSet,PrivateBytes,PercentProcessorTime
   $sample = @{}
   foreach ($group in 'ui','agents') {
     $subset = @($data | Where-Object { $set[[int]$_.IDProcess] -eq $group })
     $sample[$group] = $subset.Count
+    $sample[$group+"Ticks"] = ($subset | Measure-Object -Property PercentProcessorTime -Sum).Sum
+    $sample["time"] = [DateTime]::UtcNow.Ticks
+    $sample["cores"] = [Environment]::ProcessorCount
     foreach ($metric in 'WorkingSetPrivate','WorkingSet','PrivateBytes') {
       $sample[$group+$metric] = [Math]::Round(($subset | Measure-Object -Property $metric -Sum).Sum / 1MB,2)
     }

@@ -410,6 +410,7 @@ body:not(.classic) .pcomp .box { background:var(--panel); }
 .viewport .pbody, .chatlog { position:absolute; inset:0; }
 .reading .pbody { visibility:hidden; pointer-events:none; }
 .pane, .agent { --provider:var(--accent); }
+[data-kind=opencode] { --provider:#c4a5fc; }
 [data-kind=codex] { --provider:var(--codex); }
 [data-provider=deepseek] { --provider:#4d6bfe; }
 .agent .provider, body:not(.classic) .agent.on .aname, body:not(.classic) .pane.focus .ptitle { color:var(--provider); }

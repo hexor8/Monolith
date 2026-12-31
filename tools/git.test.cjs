@@ -2,7 +2,7 @@
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { worktree, changes } = require("../lib/git"), { used } = require("../claude-data");
-const temp = (t) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mono-git-"))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const temp = (t) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "mono-git-"))); t.after(() => fs.promises.rm(d, { recursive: true, force: true, maxRetries: 5 })); return d; };
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { encoding: "utf8" });
 
 test("each agent gets its own worktree and its changes are shown", async (t) => {

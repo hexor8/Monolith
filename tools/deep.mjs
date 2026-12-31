@@ -26,6 +26,7 @@ export async function deep({js,shot,cdp,sleep,until,local,put}) {
   await js("app.refreshUsage(true,true)");
   console.log("Read-only shared usage, zero, full, stale, partial and mapped readings passed");
   const key=async(key,modifiers=0)=>{
+    if(process.platform==='darwin' && modifiers===2)modifiers=4;
     for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key,modifiers,windowsVirtualKeyCode:key==="Escape"?27:key.charCodeAt(0)});
     await sleep(100);
   };

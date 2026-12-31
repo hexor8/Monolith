@@ -26,7 +26,7 @@ const DEFAULTS = {
   video: "", videoOn: false, videoDim: 80, videoBlur: 6, notch: true,
   backgroundType: "video", backgroundImage: "", terminalTransparency: 100,
   surfaceTransparency: 76, desktopGlass: false,
-  provider: "claude", codexAccount: "main", setupDone: false,
+  dictation:"auto", sleepMinutes:"off", usageChoice:"follow", provider: "claude", codexAccount: "main", setupDone: false,
 };
 const COLOR = /^#[0-9a-f]{6}$/i;
 const clamp = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -182,9 +182,10 @@ app.whenReady().then(() => {
 
   ipcMain.handle("init", () => ({
     desktopGlass,
-    settings: settingsFile.read(), state: stateFile.read(), accounts: names(), codexAccounts: names("codex"), deepseek: accounts.list().some((a) => a.name === DEEPSEEK),
+    openCode:!!ptys.openCodeExe(), settings: settingsFile.read(), state: stateFile.read(), accounts: names(), codexAccounts: names("codex"), deepseek: accounts.list().some((a) => a.name === DEEPSEEK),
     home: os.homedir(), version: app.getVersion(), build: Number(os.release().split(".")[2]) || 0,
-    platform: process.platform, shell: process.platform === "win32" ? "PowerShell" : path.basename(process.env.SHELL || "bash"), wispr: !!wispr.shortcut(), canAutostart, hexnotch: fs.existsSync(path.dirname(NOTCH_ALIVE)),
+    platform: process.platform, shell: process.platform === "win32" ? "PowerShell" : path.basename(process.env.SHELL || "bash"), wispr: process.platform==="win32" ? !!wispr.shortcut() : process.platform==="darwin" &&
+      ["/Applications",path.join(os.homedir(),"Applications")].some(dir=>fs.existsSync(path.join(dir,"Wispr Flow.app"))), canAutostart, hexnotch: fs.existsSync(path.dirname(NOTCH_ALIVE)),
   }));
   let captionHeight;
   ipcMain.handle("settings", (_e, patch) => {
@@ -212,6 +213,15 @@ app.whenReady().then(() => {
   }));
   ipcMain.on("pty:write", (_e, id, d) => ptys.write(id, d));
   ipcMain.on("pty:resize", (_e, id, c, r) => ptys.resize(id, c, r));
+  ipcMain.handle("sleep:check", async (_e,id,pid,session)=>{
+    if(!ptys.sleepReady(id,pid,session))return false;
+    const list=await winhelper.send("procs");
+    return list.ok && !ptys.runsCommand(id,list.procs) && ptys.sleepReady(id,pid,session);
+  });
+  ipcMain.handle("sleep:stop", (_e,id,pid,session)=>{
+    if(!ptys.sleepReady(id,pid,session))return false;
+    return ptys.kill(id).then(()=>true);
+  });
   ipcMain.handle("pty:kill", (_e, id) => ptys.kill(id));
   ipcMain.handle("pty:killAll", () => ptys.killAll());
   ipcMain.handle("app:quit", async () => {
@@ -225,13 +235,24 @@ app.whenReady().then(() => {
   ipcMain.handle("accounts:add", (_e, name, share, p) => {
     try { return accounts.add(name, !!share, provider(p)); } catch (e) { return { error: e.message }; }
   });
+  ipcMain.handle("openCode", (_e,what,cwd) => ["models","sessions"].includes(what)
+    ? require("./lib/opencode").read(ptys.openCodeExe(),what,cwd).catch(()=>[]) : []);
   ipcMain.handle("auth", (_e, name, force, p) => accounts.status(accounts.find(name, provider(p)).name, provider(p) === "codex" ? ptys.codexExe() : ptys.claudeExe(), force, provider(p)));
   ipcMain.handle("autostart", (_e, on) => {
     if (!canAutostart) return false;
     if (typeof on === "boolean") app.setLoginItemSettings({ openAtLogin: on });
     return app.getLoginItemSettings().openAtLogin;
   });
-  ipcMain.handle("usage", (_e, name, force, localOnly) => data.usage(account(name).dir, force, name, localOnly));
+  const tracker=require("./lib/usage");
+  ipcMain.handle("usage", async (_e, name, force, localOnly) => {
+    const raw=await data.usage(account(name).dir, force, name, localOnly);
+    return raw && {...raw,reading:tracker.normalize("claude",raw)};
+  });
+  ipcMain.handle("tracker", (_e,kind,name)=>{
+    if(kind==="opencode")return tracker.read(kind,ptys.openCodeExe(),os.homedir());
+    const match=kind==="codex" && accounts.list("codex").find(a=>a.name===name);
+    return match ? tracker.read(kind,ptys.codexExe(),match.dir) : {limits:[],error:"Account unavailable"};
+  });
   ipcMain.handle("usage:split", (_e, limits) => data.usageSplit(limits));
   ipcMain.handle("sessions", (_e, name) => data.sessions(account(name).dir, 60));
   ipcMain.handle("context", (_e, name, id) => data.sessionContext(account(name).dir, id));
@@ -274,7 +295,9 @@ app.whenReady().then(() => {
   ipcMain.handle("open:dir", (_e, p) => (fs.existsSync(p) && fs.statSync(p).isDirectory() ? shell.openPath(p) : "not a folder"));
   ipcMain.on("open:url", (_e, u) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); });
 
-  ipcMain.handle("wispr", async () => {
+  ipcMain.handle("wispr", async (_e,system) => {
+    if(process.platform!=="win32" || !win?.isFocused())return {error:"Focus MONOLITH first."};
+    if(system===true)return winhelper.send("keys 91,72");
     const vks = wispr.shortcut();
     if (!vks) return { error: "Wispr Flow's hands-free shortcut was not found." };
     win.focus();

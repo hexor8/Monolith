@@ -44,7 +44,7 @@ class MonolithManager {
   }
   agents(){
     return this.app.workspaces.flatMap(w=>Layout.ids(w.tree)).map(id=>this.app.panes.get(id))
-      .filter(p=>p && ["claude","codex"].includes(p.spec.kind));
+      .filter(p=>p && ["claude","codex","opencode"].includes(p.spec.kind));
   }
   number(p){
     // Keep references like "agent 2" stable when the boss shows a different pair.
@@ -69,7 +69,7 @@ class MonolithManager {
       ["Remove boss",()=>this.select(null)]];
     const items=[];
     if(p.spec.kind==="claude")items.push(["Set as boss",()=>this.select(p)]);
-    if(["claude","codex"].includes(p.spec.kind)){
+    if(["claude","codex","opencode"].includes(p.spec.kind)){
       if(this.pane)items.push(["Show beside boss",()=>this.show(p)]);
       if(p.alive)items.push(["Stop turn",()=>this.interrupt(p)]);
     }
@@ -194,6 +194,7 @@ class MonolithManager {
     if(name==="start_agent"){
       if(!args.title?.trim() || args.title.trim()==="~")throw Error("Choose a name for this worker.");
       const s=this.app.S, deepseek=args.kind==="deepseek", claude=args.kind==="claude";
+      if(args.kind==="opencode" && (!this.app.info.openCode || args.effort))throw Error("OpenCode 2 required. Omit effort.");
       if(deepseek && !this.app.info.deepseek)throw Error("There is no DeepSeek account on this PC.");
       const w=await this.app.open([{kind:deepseek?"claude":args.kind,title:args.title.trim(),renamed:true,bossLaunch:true,
         cwd:args.folder,account:deepseek?"deepseek":s.account,codexAccount:s.codexAccount,
@@ -220,6 +221,9 @@ class MonolithManager {
     const b=p.term?.buffer.active;
     if(!b)return false;
     const line=b.getLine(b.baseY+b.cursorY), text=line?.translateToString(true) || "";
+    // The hint is only there before the first turn. A line above or below means a draft of several lines.
+    if(p.spec.kind==="opencode")return b.cursorX<=3 && /^\s*┃\s*(?:Ask anything, \/ for commands.*)?$/.test(text) &&
+      ![-1,1].some(d=>/^\s*┃/.test(b.getLine(b.baseY+b.cursorY+d)?.translateToString(true)||""));
     if(!/^\s*[>❯›](?:\s|$)/.test(text) || b.cursorX>4)return false;
     if(/^\s*[>❯›]\s*$/.test(text))return true;
     // A suggestion is decorative text after the cursor. An actual draft is never a suggestion.
@@ -240,20 +244,21 @@ class MonolithManager {
     if(p.limitShown)return "Usage limit. Choose an account manually.";
     if(this.draft(p))return "Unsent text or attachment in this pane.";
     if(!p.pid || !p.term || p.state==="starting")return "Agent still starting.";
-    if(p.spec.kind==="claude"?p.state!=="waiting":p.spec.kind!=="codex" || p.state!=="running")return "Agent is busy.";
+    if(p.spec.kind==="claude"?p.state!=="waiting":!["codex","opencode"].includes(p.spec.kind) || p.state!=="running")return "Agent is busy.";
     if(Date.now()-p.lastTyped<180 || p.interrupted || this.jobs.has(p.uid) || p.dispatching)return "Agent is busy.";
     if(!this.prompt(p))return "No empty prompt. Check the terminal for a draft, login or question.";
     const screen=this.screen(p).split("\n").slice(-9).join("\n");
-    if(/esc to interrupt|trust this folder|do you trust|yes, i trust|no, exit|would you like to (?:run|make)|allow tool|sign in to|approve this|do you want to (?:run|proceed)|\[y\/n\]/i.test(screen))
+    if(/esc (?:to |again to )?interrupt|trust this folder|do you trust|yes, i trust|no, exit|would you like to (?:run|make)|allow tool|sign in to|approve this|do you want to (?:run|proceed)|\[y\/n\]/i.test(screen))
       return "Check the terminal for a running task or question.";
     return "";
   }
   ready(p){return !this.reason(p);}
   async dispatch(p,task,current){
     if(!p || p.dispatching || this.pending.has(p.uid) || this.jobs.has(p.uid))throw Error("Agent is busy.");
+    if(p.spec.asleep && current())await p.start();
     p.team=true;
     const until=Date.now()+5300;
-    if((p.state==="running" && p.spec.kind==="claude") || (p.spec.kind==="codex" && p.term && this.busyCodex(p)))
+    if((p.state==="running" && p.spec.kind==="claude") || (["codex","opencode"].includes(p.spec.kind) && p.term && this.busyCodex(p)))
       throw Error("Agent is busy. Nothing sent.");
     const revision=p.inputRevision;
     try{
@@ -313,15 +318,16 @@ class MonolithManager {
     }
     p.interrupted=true;
     hex.write(p.uid,"\x1b");
+    if(p.spec.kind==="opencode")setTimeout(()=>{if(p.interrupted && p.alive && this.busyCodex(p))hex.write(p.uid,"\x1b");},300); // it asks for a second Esc
     p.activity="Interrupt requested";
     this.app.renderSideSoon();
     return {interruptRequested:p.uid};
   }
-  busyCodex(p){return /esc to interrupt|interrupt with esc/i.test(this.screen(p).split("\n").slice(-8).join("\n"));}
+  busyCodex(p){return /esc (?:to |again to )?interrupt|interrupt with esc/i.test(this.screen(p).split("\n").slice(-8).join("\n"));}
   parsed(p){
     if(p.terminalDraft==="check" && this.prompt(p)){
       const b=p.term.buffer.active;
-      if(/^\s*[>❯›]\s*$/.test(b.getLine(b.baseY+b.cursorY).translateToString(true)))p.terminalDraft=false;
+      if(/^\s*[>❯›┃]\s*$/.test(b.getLine(b.baseY+b.cursorY).translateToString(true)))p.terminalDraft=false;
     }
     this.pending.get(p.uid)?.();
     if(p===this.pane && this.inbox.length)this.flushSoon();
@@ -331,16 +337,42 @@ class MonolithManager {
       p.interrupted=false;
       if(p===this.pane)this.relay=false;
     }
-    if(p.spec.kind!=="codex")return;
+    if(!["codex","opencode"].includes(p.spec.kind))return;
     const tail=this.screen(p).split("\n").slice(-8).join("\n");
     const job=this.jobs.get(p.uid);
     const busy=this.busyCodex(p);
+    if(p.spec.kind==="opencode" && p.alive){
+      const before=p.statusLabel;
+      const idle=this.prompt(p) && !busy; // then such words are only part of the reply
+      const question=!idle && /permission required|allow once|approve this command/i.test(tail);
+      if(question || !idle && !busy && /^error:/im.test(tail)) {
+        p.activity=question?"Needs approval":"Error";
+        p.needsInput=true;
+        if(question && p.state!=="approval")p.set("approval");
+        if(!question && p.state==="approval")p.set("running");
+      } else if(idle){
+        if(p.activity==="Working")p.finished=true;
+        p.activity=""; p.needsInput=false;
+        if(p.state==="approval")p.set("running");
+      } else if(busy){
+        p.finished=false;
+        p.needsInput=false;
+        p.activity="Working";
+        p.bossStatus="";
+        if(p.state==="approval")p.set("running");
+      }
+      if(before!==p.statusLabel){p.paint();this.app.renderSideSoon();}
+      if(p.needsInput){
+        if(job && !job.attention)this.attention(p,p.activity,tail.slice(-1200));
+        return;
+      }
+    }
     if(busy && !job && p.activity!=="Working"){p.activity="Working";p.bossStatus="";this.app.renderSideSoon();}
     if(!job){
       if(!busy && p.activity==="Working" && this.prompt(p)){p.activity="";this.app.renderSideSoon();}
       return;
     }
-    if(/^(?:[!⚠•✗■]\s*)?you(?:.ve| have) hit your usage limit/im.test(tail))
+    if(/^(?:[!⚠•✗■]\s*)?(?:you(?:.ve| have) hit your usage limit|free usage limit reached)/im.test(tail))
       return this.problem(p,"Usage limit","Choose an account in the worker pane.");
     if(/^(?:[!⚠•✗■]\s*)?(?:error:|failed to connect|unexpected status)/im.test(tail))
       return this.problem(p,"Error",tail.slice(-1500));
@@ -399,7 +431,7 @@ class MonolithManager {
     const job=this.jobs.get(p.uid);
     if(job){clearTimeout(job.quiet);this.jobs.delete(p.uid);}
     p.bossStatus=status;p.activity="";p.done=true;
-    if(p.spec.kind==="codex" && job)p.lastReply=text;
+    if(["codex","opencode"].includes(p.spec.kind) && job)p.lastReply=text;
     this.app.renderSideSoon();
     // In a conversation between agents only its last turn goes to the boss.
     if(job && !(job.peer && job.passed && status.startsWith("Finished")))this.notify(p,status,text);

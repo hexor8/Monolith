@@ -1,7 +1,7 @@
 {
   "name": "monolith",
-  "version": "1.5.0",
-  "description": "MONOLITH: a multi-agent terminal for Claude Code and Codex (unofficial)",
+  "version": "1.6.0",
+  "description": "MONOLITH: a multi-agent terminal for Claude Code, Codex and OpenCode (unofficial)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

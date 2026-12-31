@@ -40,6 +40,10 @@
             <button type="button" id="contBtn" class="ghost">Continue last</button>
             <button type="submit" id="go" class="primary">Start Claude</button>
           </div>
+          <div id="ocOptions" hidden>
+            <select id="ocModel" aria-label="OpenCode model"><option value="">OpenCode default</option></select>
+            <p class="fine">Some free models retain inputs for training. Keep private work off these models.</p>
+          </div>
           <div class="row" id="advanced" hidden>
             <select id="account" aria-label="Account"></select>
             <select id="codexAccount" aria-label="Codex account" hidden></select>
@@ -71,7 +75,8 @@
     <div id="sideSplit" class="hgrip" role="separator" aria-orientation="horizontal" aria-label="Resize agents and usage" title="Drag to resize, double-click to reset"></div>
     <section id="lower">
       <div id="overview" class="studio-only">
-        <button id="usageLink" title="All accounts and usage details">Usage <span id="usageTime"></span></button>
+        <div class="row"><button id="usageLink" title="All accounts and usage details">Usage <span id="usageTime"></span></button>
+          <button id="usageChoice" aria-label="Choose usage account" aria-haspopup="menu"></button></div>
         <div id="limits"></div>
         <button id="systemLink" title="System and agent details">System <span id="systemTotals"></span></button>
       </div>
@@ -182,6 +187,13 @@
       <label class="check"><input name="copyOnSelect" type="checkbox"> Copy text as soon as it is selected</label>
       <label class="check"><input name="autoResume" type="checkbox"> On launch, resume Claude panes from last time automatically</label>
       <div id="trustList"><span id="trustCount"></span><button class="ghost sm" type="button" id="forgetTrust">Forget all</button></div>
+      <div id="voiceSettings">
+        <label>Dictation <select name="dictation"><option value="auto">Automatic</option><option value="wispr">Wispr Flow</option><option value="system">System dictation</option><option value="off">Off</option></select></label>
+        <p class="fine" id="voiceHelp"></p>
+      </div>
+      <label>Sleep idle Claude agents <select name="sleepMinutes"><option value="off">Off</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="180">3 hours</option></select></label>
+      <p class="fine">Only after a saved, finished turn with an empty prompt. Team members and uncertain sessions stay awake.</p>
+      <p id="ocInstall" class="fine">For OpenCode, install OpenCode 2 from opencode.ai and restart MONOLITH.</p>
       <label class="check warn"><input name="codexFullAccess" type="checkbox"> Codex Full Access (no approvals or sandbox)</label>
       <label class="check warn"><input name="bypass" type="checkbox"> Skip permission prompts (Claude can run anything without asking)</label>
     </fieldset>
@@ -210,6 +222,9 @@
 <script src="lib/layout.js"></script>
 <script src="lib/chat.js"></script>
 <script src="lib/resume-trust.js"></script>
+<script src="lib/dictation.js"></script>
+<script src="lib/keys.js"></script>
+<script src="lib/sleep.js"></script>
 <script src="pane.js"></script>
 <script src="lib/manager.js"></script>
 <script src="app.js"></script>

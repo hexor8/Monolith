@@ -1,14 +1,14 @@
 # MONOLITH
 
-A Windows, Mac and Linux app for running several Claude Code and Codex agents side by side, on as many accounts as you have.
+A Windows, Mac and Linux app for running several Claude Code, Codex and OpenCode agents side by side, on as many accounts as you have.
 
 ![Four agents in one window](docs/grid.png)
 
-Free and open source, by HEXOR_8. MONOLITH is unofficial and isn't connected to Anthropic or OpenAI. You need your own Claude or ChatGPT plan; the app doesn't include any usage.
+Free and open source, by HEXOR_8. MONOLITH is unofficial and isn't connected to Anthropic, OpenAI or OpenCode. Bring your own CLI access. Provider charges may apply.
 
 ## Install
 
-1. Install [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli), or both.
+1. Install [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli), or [OpenCode 2](https://opencode.ai/docs/).
 2. Download the Windows installer from [Releases](https://github.com/hexor8/monolith/releases) and run it.
 3. MONOLITH opens on a setup screen. Press **Sign in** next to the tool you use and follow the steps in your browser. If you're already signed in to that tool, press **Open MONOLITH**.
 
@@ -20,22 +20,43 @@ The installer isn't code-signed, so Windows SmartScreen may warn you. Choose **M
 
 The Mac version is new. It has passed automatic tests on GitHub's Macs with stand-in agents, but nobody has used it day to day yet. Tell us if something is off.
 
-1. Install Claude Code, Codex, or both.
+1. Install Claude Code, Codex, or [OpenCode 2](https://opencode.ai/docs/).
 2. Download the `.dmg` from [Releases](https://github.com/hexor8/monolith/releases): `mac-arm64` for Apple silicon (M1 and newer), `mac-x64` for Intel.
 3. Open it and drag MONOLITH to **Applications**.
 4. The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway** if you trust the download.
 
-Shortcuts use Ctrl, as on Windows. Copy, paste and quit also work with Cmd. Usage bars and opening at login aren't available on a Mac.
+Use ⌘ instead of Ctrl for app shortcuts and ⌘+Shift+[ or ] to switch workspaces. Ctrl+C still interrupts a terminal program. Claude limits can be unavailable because MONOLITH does not query Keychain. Opening at login remains Windows-only.
 
 ### Linux
 
 The Linux version was made by [Gab](https://github.com/gab496218-ui). It is newer than the Windows one and has been used day to day only on CachyOS (Arch) with KDE Plasma on Wayland, on a 64-bit Intel/AMD PC. Tell us if something is off on your system.
 
-1. Install Claude Code, Codex, or both.
+1. Install Claude Code, Codex, or [OpenCode 2](https://opencode.ai/docs/).
 2. Download `MONOLITH-VERSION-linux-x64.tar.gz` from [Releases](https://github.com/hexor8/monolith/releases) and unpack it.
 3. Run `./install.sh` in the unpacked folder. It installs for your user only and never asks for root. `./install.sh --remove` uninstalls it and keeps your settings.
 
 If MONOLITH won't start and the terminal mentions the SUID sandbox, your system blocks the sandbox Electron uses. Ubuntu 24.04 and newer do this for apps that aren't installed as a package. [Electron's notes](https://github.com/electron/electron/issues/42510) explain the choices.
+
+## OpenCode 2
+
+Install the CLI on PATH and reopen MONOLITH. Select **OpenCode** on the start screen. MONOLITH runs Mini with a private server per pane, a session ID for resume and the model you choose. The initial option follows your OpenCode configuration. Check it before sending anything. The model list comes from the CLI. Names ending in `-free` get a Free label. Other pricing is unknown. Some free models retain inputs for training. [Check model policies](https://opencode.ai/docs/console/models/) before sharing code.
+
+The boss can request an OpenCode worker using a provider/model ID without an effort setting. The private server keeps each worker's team endpoint separate. MONOLITH passes it through process configuration and never adds `--auto`. Mini status and prompt detection are estimates based on visible terminal text. Check the terminal for permissions, errors and final results. If a prompt is unfamiliar, operate it manually.
+
+## Usage and memory
+
+In Studio, use the menu next to **Usage** to follow the focused agent or pin a provider and account. Click **Usage** for all readings. A missing reading means the provider did not report it.
+
+- Claude keeps its three-minute cache and rate-limit backoff. A recent local PHASE reading may be reused. The fallback contacts Anthropic as described below. Conversation token counts come from the local transcript.
+- Codex starts a short-lived `codex app-server` with the chosen account's own `CODEX_HOME`. Its read-only rate limit and usage requests can contact OpenAI. Windows and reset times come from the response. Lifetime tokens are shown when available. MONOLITH does not consume reset credits or open Codex credentials.
+- OpenCode runs `stats --json --full --standalone` for local input and output totals and reported cost across models. It has no published percentage here. The CLI may contact configured services for model data. Free describes a selected model, not the entire usage history.
+- The extra readings stay in memory for three minutes. There is no new account history file.
+
+Right-click a completed Claude pane for **Sleep**. Click its card to resume. Under **Settings → Behaviour**, automatic sleep defaults to Off. A saved session, completed turn, empty prompt and no running command are required. MCP servers stop with the agent and start again when it wakes. Drafts, attachments, questions, team activity and detected background tasks block sleep. The boss stays awake. Codex and OpenCode stay awake because safe idle and resume cannot both be confirmed. **System** includes child processes.
+
+## Dictation
+
+**Settings → Behaviour** offers Automatic, Wispr Flow, System dictation and Off. Automatic prefers detected Wispr Flow. On Windows the fallback opens the message box and presses Win+H. Windows voice typing sends audio to Microsoft and can require Online speech recognition in Windows speech settings. On Mac the mic focuses the box and explains which shortcut to press. MONOLITH does not synthesize Mac keystrokes. Linux hides the mic.
 
 ## More than one account
 
@@ -144,8 +165,8 @@ Claude and Codex ask before they run things, as usual. Two switches in **Setting
 - Sign-in happens inside the official Claude and Codex tools. MONOLITH never asks for a password.
 - To show usage, MONOLITH reads the login Claude Code saved on your PC and sends it to `api.anthropic.com`, nowhere else. That usage address isn't documented, so the bars may stop working one day.
 - Each time it starts, the installed app asks GitHub for the newest version number. It sends nothing about you or your agents, and downloads nothing.
-- MONOLITH has no analytics and no server of its own. Claude and Codex contact their own services.
-- Chats stay where Claude and Codex save them. MONOLITH's settings and layouts are in `%APPDATA%\MONOLITH`, `~/Library/Application Support/MONOLITH` on a Mac, or `~/.config/MONOLITH` on Linux. Uninstalling leaves that folder in place; delete it to start fresh.
+- MONOLITH has no analytics and no server of its own. The CLIs contact their own services.
+- Chats stay where the CLIs save them. MONOLITH's settings and layouts are in `%APPDATA%\MONOLITH`, `~/Library/Application Support/MONOLITH` on a Mac, or `~/.config/MONOLITH` on Linux. Uninstalling leaves that folder in place; delete it to start fresh.
 - Agent status arrives through a local address (`127.0.0.1`) protected by a random key.
 
 ## If something goes wrong

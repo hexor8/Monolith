@@ -75,7 +75,7 @@ class ChatView {
     p.spec.view = visible ? "chat" : "terminal";
     p.updateComposer();
     this.toggle.textContent = visible ? "Terminal" : "Chat";
-    this.toggle.title = "Switch to " + this.toggle.textContent + " (Ctrl+Shift+J)";
+    this.toggle.title = "Switch to " + this.toggle.textContent + Keys.label(" (Ctrl+Shift+J)",this.pane.app.info.platform);
     this.toggle.setAttribute("aria-label", this.toggle.title);
     for (const button of p.el.querySelectorAll(".reader button"))
       button.setAttribute("aria-pressed", String(button.dataset.a === p.spec.view));

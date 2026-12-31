@@ -85,6 +85,8 @@ rl.on("line", async (raw) => {
   await hook("UserPromptSubmit", { prompt: text });
   await hook("PreToolUse", { tool_name: "Bash", tool_input: { command: "npm test" } });
   if (text === "Between tools") {
+    // Like a real one with an MCP server: a child that isn't a shell and must not block Sleep.
+    require("child_process").spawn(process.execPath,["-e","process.stdin.resume().on('end',()=>process.exit())"],{cwd:require("path").dirname(process.execPath),stdio:["pipe","ignore","ignore"],windowsHide:true});
     const path = require("node:path");
     const file = path.join(process.env.HOME, ".claude", "projects", process.cwd().replace(/[^a-zA-Z0-9]/g,"-"), id + ".jsonl");
     fs.mkdirSync(path.dirname(file),{recursive:true});

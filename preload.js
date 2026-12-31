@@ -5,7 +5,7 @@ const on = (ch) => (fn) => ipc.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld("hex", {
   onManager:on("manager:request"), managerReply:send("manager:reply"), detachManager:call("manager:detach"),
-  init: call("init"), settings: call("settings"), saveState: call("state:save"),
+  tracker: call("tracker"), openCode: call("openCode"), sleepCheck:call("sleep:check"), sleepStop:call("sleep:stop"), init: call("init"), settings: call("settings"), saveState: call("state:save"),
   glassControl: send("glass:control"),
   transferOptions: call("pty:transferOptions"), transcript: call("pty:transcript"), start: call("pty:start"), write: send("pty:write"), resize: send("pty:resize"), kill: call("pty:kill"), killAll: call("pty:killAll"),
   onData: on("pty:data"), onExit: on("pty:exit"), onAgent: on("agent:event"), onCloseRequest: on("app:close-request"), onFocusSession: on("focus:session"), onOpenAgent: on("open:agent"), publishUsage: send("usage:publish"), liveSessions: send("sessions:live"), notchAlive: call("notch:alive"), quit: call("app:quit"),

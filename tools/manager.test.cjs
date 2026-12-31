@@ -93,6 +93,7 @@ test("agents message each other, only the end reaches the boss, and the budget s
   assert.equal(m.team("list_team",{},"w").agents.some(a=>a.id==="v"),false);
   assert.throws(()=>m.team("list_team",{},"v"),/not on the boss's team/);
   v.team=true;
+  v.spec.kind="opencode"; v.state="running"; v.term.buffer.active.getLine=i=>({translateToString:()=>i?"":"\u2503 "}); w.spec.kind="codex";
   assert.equal(m.team("message",{id:"v",text:"check\nthis"},"w").queued,true);
   m.pending.set("v",()=>{}); // the boss's own order is still waiting to be entered
   await deliver();assert.equal(writes.length,2);
@@ -233,4 +234,69 @@ test("an explicitly requested transfer uses the current account, never an older 
     assert.equal(fs.readFileSync(file(all[2]),"utf8"),"work");
     assert.equal(fs.readFileSync(file(all[0]),"utf8"),"main");
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("sleep requires a confirmed idle agent without work, mail or drafts",()=>{
+  const safe=require("../ui/lib/sleep");
+  const {m,w}=fixture();
+  Object.assign(w,{finished:true,idleConfirmed:true,lastActivity:100});
+  w.spec.sessionId="sample";
+  assert.ok(safe(w,m,200,100));
+  assert.ok(!safe(w,m,199,100));
+  for(const change of [{state:"running"},{state:"approval"},{finished:false},{needsInput:true},{backgroundRisk:true},
+    {terminalDraft:true},{sending:true},{dispatching:true},{composing:true},{idleConfirmed:false},{team:true},{pid:null},
+    {comp:{ta:{value:"draft"}}},{comp:{ta:{value:""},images:["pic"]}},{spec:{kind:"codex",sessionId:"sample"}},
+    {spec:{kind:"claude"}},{spec:{kind:"opencode",sessionId:"sample"}}])assert.ok(!safe({...w,...change},m));
+  for(const change of [{id:w.uid},{pending:new Map([[w.uid,1]])},{jobs:new Map([[w.uid,1]])},
+    {mail:[{to:w.uid}]},{mail:[{id:w.uid}]},{inbox:[{id:w.uid}]}])
+    assert.ok(!safe(w,Object.assign(Object.create(m),change)));
+});
+
+test("OpenCode's real screens: idle, busy, question, draft and an error left on screen",()=>{
+  const {m,w}=fixture();
+  Object.assign(w,{state:"running",statusLabel:"",paint(){},set(s){this.state=s;}});
+  w.spec.kind="opencode";
+  const show=(lines,x,y)=>{
+    w.term.rows=lines.length;
+    w.term.buffer.active={cursorX:x,cursorY:y,baseY:0,viewportY:0,length:lines.length,getLine:i=>lines[i]===undefined?undefined:{translateToString:()=>lines[i]}};
+    m.parsed(w);
+  };
+  const foot="Build \u00b7 Big Pickle \u00b7 OpenCode \u00b7 ctrl+p menu", bar="\u2503 ";
+  show(["",bar+"Ask anything, / for commands, @ for context\u2026","",foot],2,1);assert.ok(m.ready(w));
+  show(["\u203a hi","","done","",bar,"",foot],2,4);assert.ok(m.ready(w));
+  show(["\u203a hi","",bar,"","\ud83e\udfe7 esc interrupt \u00b7 "+foot],2,2);assert.ok(!m.ready(w));assert.equal(w.activity,"Working");
+  show(["",bar,"","Press esc again to interrupt"],2,1);assert.ok(m.busyCodex(w));
+  show(["",bar+"first",bar,"",foot],2,2);assert.ok(!m.ready(w));
+  show(["  \u25b3 Permission required","","   Allow once   Always allow   Reject"],60,2);
+  assert.equal(w.state,"approval");assert.ok(w.needsInput);
+  // The error, or the words of a question, stay on screen but the prompt is back.
+  m.jobs.set("w",{task:"x",submitted:true});
+  show(["Error: build failed","Permission required was the message.","",bar,"",foot],2,3);
+  assert.equal(w.state,"running");assert.equal(m.jobs.size,0);assert.ok(m.ready(w));
+  assert.equal(m.inbox.at(-1).status,"Error");
+  m.jobs.set("w",{task:"x",submitted:true});
+  show(["Free usage limit reached. Connect a provider","",bar,"",foot],2,2);
+  assert.equal(m.inbox.at(-1).status,"Usage limit");
+});
+test("sleep ignores MCP servers but not a running command",()=>{
+  const Module=require("node:module"),load=Module._load;
+  const root=[7,1,0,0,"","claude.exe"];
+  let ptys;
+  const file=require.resolve("../lib/ptys");
+  Module._load=function(name,...a){return name==="node-pty"?{}:load.call(this,name,...a);};
+  try{ delete require.cache[file]; ptys=require(file); } finally { Module._load=load; delete require.cache[file]; }
+  const check=(entry,rows)=>ptys.commandIn(entry,rows);
+  const e={pid:7};
+  assert.equal(check(e,[root]),false);
+  assert.equal(check(e,[root,[8,7,0,0,"","ResolveMCP.exe"],[9,7,0,0,"","cmd.exe"],[10,9,0,0,"","node.exe"],[12,10,0,0,"","sh"]]),false);
+  for(const name of ["bash.exe","powershell.exe","pwsh","zsh","-zsh","sh","/bin/bash",""])
+    assert.equal(check(e,[root,[8,7,0,0,"",name]]),true,name);
+  assert.equal(check(e,[]),true); // no reading: stay awake
+  const shim=[7,1,0,0,"","cmd.exe"],real=[8,7,0,0,"","claude.exe"];
+  assert.equal(check({pid:7,wrapper:true},[shim,real,[9,8,0,0,"","uvx.exe"]]),false);
+  assert.equal(check({pid:7,wrapper:true},[shim,real,[9,8,0,0,"","bash.exe"]]),true);
+  const {summarize}=require("../lib/hooks");
+  assert.equal(summarize({tool_name:"TaskCreate"}).background,false);
+  for(const tool_name of ["Agent","CronCreate","Monitor","ScheduleWakeup","Workflow"])assert.equal(summarize({tool_name}).background,true);
+  assert.equal(summarize({tool_name:"Bash",tool_input:{run_in_background:true}}).background,true);
 });

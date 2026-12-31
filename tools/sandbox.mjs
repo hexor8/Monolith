@@ -17,13 +17,14 @@ const smoke = deep || measure || probe || process.argv.includes("--smoke");
 const box = path.join(root, ".sandbox", process.argv.includes("--boss")?"boss":deep ? "deep" : measure ? "measure" : probe ? "probe" : smoke ? glass ? "desktop-smoke" : "smoke" : "open");
 // Windows derives the app-data folder from the home folder, so it has to exist in there.
 const home = path.join(box, "home"), roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local"), data = path.join(box, "data"), bin = path.join(box, "bin");
-fs.rmSync(box, { recursive: true, force: true });
+fs.rmSync(box, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 for (const d of [home, data, bin, path.join(box, "tmp"), roaming, local]) fs.mkdirSync(d, { recursive: true });
 const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
 put(path.join(bin, "claude.cmd"), `@"${process.execPath}" "${path.join(root, "tools", "fake-claude.js")}" %*\r\n`);
 put(path.join(bin, "codex.cmd"), `@"${process.execPath}" "${path.join(root, "tools", "fake-codex.js")}" %*\r\n`);
-if (process.platform !== "win32") for (const name of ["claude", "codex"]) {
+put(path.join(bin, "opencode.cmd"), '@"'+process.execPath+'" "' + path.join(root,"tools","fake-opencode.js")+'" %*\r\n');
+if (process.platform !== "win32") for (const name of ["claude", "codex","opencode"]) {
   put(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(root, "tools", `fake-${name}.js`)}" "$@"\n`);
   fs.chmodSync(path.join(bin, name), 0o755);
 }
@@ -57,7 +58,7 @@ const cwd = path.join(home, "Projects", "shop");
 put(path.join(data, "settings.json"), JSON.stringify({ bypass: false, codexFullAccess: true, notch: false, desktopGlass:glass, cwd, recentDirs: [cwd, path.join(home, "Projects", "site")] }));
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CODEX|OPENAI|CLAUDE|ANTHROPIC|MONOLITH|ELECTRON|path$)/i.test(k)));
-const real = (process.env.PATH || "").split(path.delimiter).filter((d) => d && !["codex.exe", "codex.cmd", "codex", "claude.exe", "claude.cmd", "claude"].some((f) => fs.existsSync(path.join(d, f))));
+const real = (process.env.PATH || "").split(path.delimiter).filter((d) => d && !["opencode.exe","opencode.cmd","opencode","codex.exe", "codex.cmd", "codex", "claude.exe", "claude.cmd", "claude"].some((f) => fs.existsSync(path.join(d, f))));
 Object.assign(env, { PATH: [bin, path.dirname(process.execPath), ...real].join(path.delimiter), USERPROFILE: home, HOME: home,
   CODEX_HOME: path.join(home, ".codex"), APPDATA: roaming, LOCALAPPDATA: local, TEMP: path.join(box, "tmp"), TMP: path.join(box, "tmp"), MONOLITH_DATA: data });
 
@@ -89,6 +90,8 @@ async function setup({js,shot,until}) {
   await js("(()=>{const d=document.querySelector('dialog.modal[open]'); d.querySelector('[name=name]').value='Team@mail.com'; d.querySelector('.primary').click()})()");
   await until("back in setup, signed in", () => js("document.querySelector('#setup').open && app.codexAuth.team?.loggedIn === true && ![...app.panes.values()].some(p=>p.spec.kind==='login')"));
   await shot("setup-two-codex");
+  const readings=await js("Promise.all(['main','team'].map(a=>hex.tracker('codex',a)))");
+  if(readings[0].tokens!==100 || readings[1].tokens!==500 || readings[1].limits[0].label!=="90 min")throw Error("Codex account isolation");
   // Claude, with a name people really type; "work" is taken, and the sign-in must land in the new folder only.
   await js("void app.addAccount('claude')");
   await until("Claude name form", () => js("!!document.querySelector('dialog.modal[open] input[name=name]')"));
@@ -280,6 +283,52 @@ else {
       await until("token count", () => js("/Used so far: \\d+ in/.test($('.ctx')?.textContent)"));
       await js("$('.ctx').scrollIntoView({block:'end'})");
       await shot("git-tokens");
+      await js("app.show(null); $('#provider').value='opencode'; app.updateProvider(); app.refreshHome()");
+      await until("OpenCode discovery",()=>js("$('#ocModel').textContent.includes('Free') && app.sessionList[0]?.kind==='opencode'"));
+      const bothSizes=async name=>{
+        for(const [width,height] of [[760,480],[1320,820]]){
+          await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+          await shot(name+"-"+width);
+        }
+      };
+      await bothSizes("opencode");
+      await js("void app.open([{...app.launchSpec('claude'),title:'Sleep test'}])");
+      await until("wake test ready",()=>js("app.focus?.screenText().includes('Fake Claude') && app.focus.spec.title==='Sleep test'"));
+      await js("app.focus.comp.ta.value='Between tools';app.focus.submit()");
+      await until("saved turn",()=>js("app.focus.finished && app.manager.prompt(app.focus)"));
+      const saved=await js("app.focus.spec.sessionId");
+      if(await js("hex.sleepCheck(app.focus.uid,app.focus.pid+1,'"+saved+"')"))throw Error("Sleep check accepted another process");
+      if(!await js("app.focus.sleepAgent()"))throw Error("Safe sleep refused: "+await js("JSON.stringify([app.focus.idleConfirmed,app.focus.backgroundRisk,app.manager.reason(app.focus),app.focus.state,app.focus.terminalDraft])"));
+      await until("sleep",()=>js("!app.focus.pid && app.focus.statusLabel==='Asleep'"));
+      await bothSizes("sleep");
+      await js("app.apply({dictation:'off'})");
+      if(!await js("[...document.querySelectorAll('#wisprBtn,.dictate')].every(b=>b.hidden)"))throw Error("Mic still visible");
+      await js("app.apply({dictation:'auto'})");
+      await js("[...document.querySelectorAll('.agent')].find(a=>a.dataset.uid===app.focus.uid).click()");
+      await until("wake same session",()=>js("app.focus.spec.sessionId==='"+saved+"' && app.focus.screenText().includes('Final reply') && app.focus.alive"));
+      await js("app.closePane(app.focus,false);app.show(null);$('#provider').value='opencode';app.updateProvider()");
+
+      await js("app.apply({usageChoice:'opencode'}).then(()=>app.renderSide())");
+      await until("OpenCode usage",()=>js("$('#limits').textContent.includes('24 tokens')"));
+      await bothSizes("oc-usage");
+      await js("app.openSettings('Behaviour');document.querySelector('[name=sleepMinutes]').closest('label').scrollIntoView({block:'center'})");
+      await bothSizes("preferences");
+      await js("$('#settings').close()");
+      await js("app.apply({usageChoice:'follow'})");
+      await js("$('#ocModel').value='test/example-free'; void app.open([{...app.launchSpec(),title:'Mini'}])");
+      await until("Mini",()=>js("app.focus?.screenText().includes('Fake OpenCode') && app.focus.spec.sessionId?.startsWith('ses_')"));
+      const sid=await js("app.focus.spec.sessionId");
+      for(const [input,label] of [["working","Working"],["end","Finished (estimated)"],["permission","Needs approval"],["error","Error"],["end","Connected"]]){
+        await js("hex.write(app.focus.uid,'probe-"+input+"\\r')");
+        await until("Mini "+label,()=>js("app.focus.statusLabel==='"+label+"'"));
+      }
+      await js("hex.write(app.focus.uid,'quotes % & \\\"\\rsecond\\r')");
+      await until("OpenCode PTY",()=>js("app.focus.screenText().includes('OpenCode reply quotes % &') && app.focus.screenText().includes('second')"));
+      await js("app.closePane(app.focus,false)");
+      await js("void app.resume(app.state.closed[0])");
+      await until("OpenCode resume",()=>js("app.focus?.screenText().includes('"+sid+"')"));
+      await js("app.closePane(app.focus,false)");
+      await js("$('#provider').value='claude';app.updateProvider();app.refreshHome()");
       // The second worktree fails: the first agent still starts, and the user is told.
       const panes = await js("app.panes.size");
       await js("app.open([{...app.launchSpec(),worktree:true},{...app.launchSpec(),cwd:'/',worktree:true}])");
@@ -311,7 +360,7 @@ else {
     await js("$('#studioNav .findAgent').click()");
     if (!await js("$('#palette').open")) throw Error("Studio search");
     await js("$('#palette').close()");
-    if (!await js("document.querySelector('#advanced').hidden && !document.querySelector('#wisprBtn').offsetWidth")) throw Error("launcher clutter");
+    if (!await js("document.querySelector('#advanced').hidden && document.querySelector('#wisprBtn').hidden===!app.voice()")) throw Error("launcher clutter");
     await js("document.querySelector('#options').click()");
     if (!await js("document.querySelector('#count').offsetWidth")) throw Error("missing options");
     await js("document.querySelector('#count').value = '2'; document.querySelector('#go').click()");

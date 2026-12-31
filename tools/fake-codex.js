@@ -9,6 +9,17 @@ if (args[0] === "login") {
   console.log("Successfully logged in");
   process.exit(0);
 }
+if(args[0]==="app-server"){
+  const team=require("node:path").basename(process.env.CODEX_HOME)===".codex-team";
+  require("node:readline").createInterface({input:process.stdin}).on("line",s=>{
+    const {id,method}=JSON.parse(s);
+    if(method==="initialized")return;
+    if(!["initialize","account/rateLimits/read","account/usage/read"].includes(method))process.exit(10);
+    const result=id===2?{rateLimits:{primary:{windowDurationMins:90,usedPercent:team?68:12}}}:id===3?{summary:{lifetimeTokens:team?500:100}}:{};
+    console.log(JSON.stringify({id,result}));
+  });
+  return;
+}
 let notify;
 while(args[0]==="-c" || args[0]==="-m"){
   args.shift();
